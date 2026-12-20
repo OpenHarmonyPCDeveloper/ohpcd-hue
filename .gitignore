@@ -1,0 +1,20 @@
+# ---- build output
+/dist/
+/build/
+*.so
+*.unstripped
+/SHA256SUMS
+
+# ---- keys, certificates and signing material never belong in the repository
+*.key
+*.pem
+*.p12
+*.pfx
+*.p7b
+*.cer
+*.crt
+*.csr
+*.local.json
+
+# ---- byte-code cache written when a Python script runs
+__pycache__/

@@ -1,0 +1,22 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # 每个 action 固定到完整的提交号，行尾注释是对应的版本；升级时提交号与注释一起换
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      # 编译（bash scripts/build.sh）要用 DevEco Studio 自带的 OpenHarmony SDK，托管运行机上没有它：
+      # build.sh 找不到时以退出码 4 结束。所以这里不编译，只检查脚本的语法和用法输出，再扫描入库的文件。
+      # 产物在有 DevEco Studio 的机器上构建，见 docs/build.md。
+      - run: bash -n scripts/build.sh
+      - run: bash scripts/build.sh --help
+      - run: python scripts/scan_before_commit.py --all

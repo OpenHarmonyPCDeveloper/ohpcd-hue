@@ -1,0 +1,43 @@
+# NOTICE
+
+ohpcd-hue — part of the OHPCD open-source project (https://atomgit.com/OpenHarmonyPCDeveloper).
+
+Copyright 2026 goblinrs.
+
+## License
+
+- Source code in this repository (`runtime/` and `scripts/`): MIT License (see
+  `LICENSE`).
+- Documentation in this repository (everything under `docs/` and the `*.md`
+  files that describe behaviour rather than implementation): Creative Commons
+  Attribution 4.0 International (CC-BY-4.0,
+  https://creativecommons.org/licenses/by/4.0/).
+- The version of the repository is the content of the `VERSION` file.
+
+## Trademarks
+
+"OHPCD" and the project's names and logos are trademarks of their respective
+owners. The MIT License does not grant permission to use the trademarks. See
+`TRADEMARKS.md`.
+
+The names "OpenHarmony", "HarmonyOS", "DevEco Studio" and "musl" belong to
+their respective owners. They are used here only to identify the software this
+project is built and used with.
+
+## Third-party components
+
+None. The repository holds only its own source files:
+
+| Output | Source file | License |
+|---|---|---|
+| `hue-init` | `runtime/hue_init.c` | MIT |
+| `libhueshim.so` | `runtime/hue_shim.c` | MIT |
+
+No file in the repository carries a copyright or license notice of a third
+party, and `scripts/build.sh` compiles no source file other than the two above.
+
+The build uses the compiler and the system headers of the OpenHarmony SDK that
+comes with DevEco Studio, and for signing its signing tool. The SDK is not
+part of this repository. The built files are linked dynamically against the C
+library of the system (`libc.so`), which is part of the system and is not
+distributed with this repository.
