@@ -12,7 +12,7 @@ The basis is this repository at commit `a3d4773`: `scripts/build.sh`, `docs/buil
 
 - The version is 0.1.0 (the `VERSION` file); `CHANGELOG.md` has only an Unreleased section, which already holds the changes merged since 0.1.0; there is no tag and no Release.
 - The local `main` is at `a3d4773`; the remote `main` is at `5b07126`. Between them are the changes that have already been merged locally.
-- The computer on which this document is written is an x86_64 machine running Ubuntu. It has no DevEco Studio, no OpenHarmony SDK and no signing material: `scripts/build.sh` and `scripts/build.sh --check` both end with exit code 4 (`docs/testing.md` section 1.3). Continuous integration only checks the syntax of the script and its usage output, and scans the files in the repository; it does not compile (`.github/workflows/ci.yml:17-22`). So no new artifacts can be produced today (section 6).
+- The computer on which this document is written is an x86_64 machine running Ubuntu. It has no DevEco Studio, no OpenHarmony SDK and no signing material: `scripts/build.sh` and `scripts/build.sh --check` both end with exit code 4 (`docs/testing.md` section 1.3). Continuous integration does not compile: it runs ten commands that do not need the OpenHarmony SDK, which check the syntax, the usage output and the exit codes of the build script, scan the committed files, run the tests of the scan script and the host-side unit tests, check the syntax of `runtime/hue_init.c` and of the shim, and check that the Chinese and English documents come in pairs (`.github/workflows/ci.yml:20-32`; section 2.4). So no new artifacts can be produced today (section 6).
 - PolarisTerm takes the two artifacts by the version and the SHA-256 recorded in `deps/hue.json`. The record names version 0.1.0, and its download address is null (`polaristerm/deps/hue.json:4-5`). Which build of this repository the two recorded SHA-256 values correspond to has not been verified (`docs/requirements.md` section 6.4, P-1).
 - By the rules of this product line, four things are done only by the release role after the boss has approved them: pushing, tagging, creating a Release and changing `deps/hue.json` of PolarisTerm. The first three also need consent as a requirement of the decision records of the company-wide architecture repository (as cited in `docs/requirements.md` section 8.3).
 
@@ -62,7 +62,22 @@ The starting point is "the change has been reviewed on the local `main`": every 
 
 ### 2.4 What continuous integration checks in this flow
 
-After the push, continuous integration runs. It only runs `bash -n scripts/build.sh`, `scripts/build.sh --help` and the pre-commit scan (`.github/workflows/ci.yml:20-22`); it does not compile and does not check the artifacts. A pass in continuous integration does not replace the build and the checks of step 4; its result goes into the release record.
+After the push, continuous integration runs. It runs ten commands in `.github/workflows/ci.yml:20-32`, none of which needs the OpenHarmony SDK; lines 17-19, 22 and 29-30 are explanatory comments. What each command checks is as follows.
+
+| Line | Command | What it checks |
+|---|---|---|
+| 20 | `bash -n scripts/build.sh` | The syntax of the build script |
+| 21 | `bash scripts/build.sh --help` | The usage output of the build script |
+| 23 | `bash scripts/build.sh -h` | Exit code: `-h` prints the usage and should end with 0 |
+| 24 | `bash scripts/build.sh --no-such-option` | Exit code: an unknown option is a usage error and should end with 2 |
+| 25 | `bash scripts/build.sh --check` | Exit code: the hosted runner has no DevEco Studio, so the script cannot find its tools and should end with 4 |
+| 26 | `python scripts/scan_before_commit.py --all` | Scans all committed files; fails when it finds credentials, internal addresses, personal paths and the like |
+| 27 | `python scripts/scan_before_commit_test.py` | The 13 tests of the scan script itself |
+| 28 | `bash scripts/test_host.sh` | The host-side unit tests (`tests/test_hue_path.c`) and the syntax check of `runtime/hue_init.c`; it only needs gcc |
+| 31 | `gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c` | The syntax of the shim; warnings are only reported and do not fail the step |
+| 32 | `python scripts/check_doc_pairs.py` | That the Chinese and English documents come in pairs: every `.zh-CN.md` file has a file of the same name without the suffix, and the two have the same number of section headings and the same sequence of levels |
+
+The three commands on lines 23-25 compare the exit code after running, and the step fails when it differs from the expected one. Continuous integration still does not compile and does not check the artifacts: the check of `--check` on line 25 only establishes that it ends with 4 on a runner without DevEco Studio; it is not the check of the artifacts in section 4.2. A pass in continuous integration does not replace the build and the checks of step 4; its result goes into the release record. Each command is described in more detail in `docs/architecture.md` section 7.2, item 13, and `docs/testing.md` section 6.1.
 
 ## 3. Actions that need the boss's approval
 
