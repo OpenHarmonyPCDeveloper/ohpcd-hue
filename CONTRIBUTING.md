@@ -28,8 +28,12 @@ python scripts/scan_before_commit_test.py
 python scripts/check_doc_pairs.py
 ```
 
-- `scripts/test_host.sh` compiles `runtime/hue_path.c` and `tests/test_hue_path.c`
-  with gcc, runs the unit tests of the path translation, and checks the syntax of
+- `scripts/test_host.sh` does four things: it compiles `runtime/hue_path.c`
+  and `tests/test_hue_path.c` with gcc and runs the unit tests of the path
+  translation; it compiles `runtime/hue_pidtab.c` and `tests/test_hue_pidtab.c`
+  with gcc and runs the unit tests of the pid table; it compiles
+  `runtime/hue_init.c` into a host-side `hue-init` (with `-DHUE_HOST_TEST`) and
+  runs `hue-init --version`, case V-01; and it checks the syntax of
   `runtime/hue_init.c` with the stub header `tests/stub/asm/ptrace.h` in place of
   the aarch64 one. It needs only gcc and no DevEco Studio; run it before every
   commit that changes `runtime/`. It does not replace the build.
