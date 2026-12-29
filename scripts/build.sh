@@ -7,7 +7,7 @@
 #                                    未签名的两个产物照常保留，写 dist/SHA256SUMS
 #
 # 产物（都在 dist/）：
-#   hue-init         路径转换跟踪器（runtime/hue_init.c、runtime/hue_path.c），可执行文件，未签名
+#   hue-init         路径转换跟踪器（runtime/hue_init.c、runtime/hue_path.c、runtime/hue_pidtab.c），可执行文件，未签名
 #   libhueshim.so    LD_PRELOAD 垫片（runtime/hue_shim.c），共享库，不单独签名
 #   hue-init.signed  hue-init 签名后的那一份，只有 --sign 才生成；打进安装包的是这一份
 #   SHA256SUMS       dist/ 里各个产物的 SHA-256，每行「哈希  文件名」；在 dist/ 里运行 sha256sum -c SHA256SUMS 核对
@@ -272,7 +272,7 @@ case "$mode" in
     work="$(mktemp -d "${TMPDIR:-/tmp}/ohpcd-hue-build.XXXXXX")" || die "建不了临时目录" 1
     trap 'rm -rf "$work"' EXIT
 
-    compile "$work/hue-init" -O2 -- "$root/runtime/hue_init.c" "$root/runtime/hue_path.c"
+    compile "$work/hue-init" -O2 -- "$root/runtime/hue_init.c" "$root/runtime/hue_path.c" "$root/runtime/hue_pidtab.c"
     compile "$work/libhueshim.so" -D__MUSL__ -O2 -fPIC -shared -ldl -- "$root/runtime/hue_shim.c"
     check_outputs "$work" || die "刚编译出的产物不符合预期，dist/ 没有改动" 1
 
