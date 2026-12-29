@@ -25,7 +25,7 @@ scripts/build.sh --sign
 python scripts/scan_before_commit.py
 ```
 
-- `scripts/build.sh` compiles the two files in `runtime/`, checks the result
+- `scripts/build.sh` compiles the three source files in `runtime/`, checks the result
   and writes `dist/SHA256SUMS`. `--check` only checks the files that are in
   `dist/`. `--sign` also signs `hue-init`; the certificate variables it reads
   are listed in [docs/build.md](docs/build.md).
