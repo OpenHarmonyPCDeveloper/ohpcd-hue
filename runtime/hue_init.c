@@ -265,7 +265,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "Usage: %s <command> [args...]\n", argv[0]);
     return 1;
   }
-  load_config();
+  if (load_config()) return 1;
 
   pid_t child = fork();
   if (child == -1) { perror("fork"); return 1; }

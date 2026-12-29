@@ -108,6 +108,20 @@ static void got_int(const char *id, const char *name, int got, int want) {
   if (!ok) printf("不符合 %s：%s 预期是 %d，实际是 %d\n", id, name, want, got);
 }
 
+/* 读配置的返回值（E-28 到 E-30）：nonzero 为 0 时预期返回 0，为 1 时预期返回非 0 */
+static void got_config_ret(const char *id, const char *name, int ret, int nonzero) {
+  int ok = nonzero ? ret != 0 : ret == 0;
+  record_result(id, ok);
+  if (!ok) printf("不符合 %s：%s 预期返回%s，实际是 %d\n", id, name, nonzero ? "非 0" : "0", ret);
+}
+
+/* 造一个 n 个字节的值给环境变量用：/j/ 再接 n - 3 个 a（n 不小于 3）。buf 至少 n + 1 个字节 */
+static void make_value(char *buf, size_t n) {
+  memcpy(buf, "/j/", 3);
+  memset(buf + 3, 'a', n - 3);
+  buf[n] = '\0';
+}
+
 /* ---- 夹具 ---------------------------------------------------------------------- */
 /* 四个变量都设时，HUE_IMAGE_ROOT、HUE_JOB_HOME、HUE_JOB_TMP、HUE_HOME_REAL 的值 */
 static char image_root[PATH_MAX], job_home[PATH_MAX], job_tmp[PATH_MAX], home_real[PATH_MAX];
@@ -445,6 +459,72 @@ static void section_3_4(void) {
   got_string("E-27", "HUE_JOB_TMP 的默认值", g_job_tmp, "/tmp/hue-job-tmp");
   got_string("E-27", "HUE_HOME_REAL 的默认值", g_home_real, "/storage/Users/currentUser");
   got_string("E-27", "上层目录", g_ov_upper, "/tmp/hue-job-home/.hue-upper");
+
+  /* E-28 到 E-30，按 PB-24（修复方案 3.15）：读配置时，值放不下就报错退出，不再静默截断。
+   * 原来的现行行为（修复方案附录 A.5 的探针）：4096 个字节的值读进前 4095 个字节；HUE_JOB_HOME 超过 4084 个字节时
+   * 上层目录的结尾被截掉；两种情况都没有输出。下面每次只设一个变量，其余三个不设 */
+  {
+    static const char *const vars[] = { "HUE_IMAGE_ROOT", "HUE_JOB_HOME", "HUE_JOB_TMP", "HUE_HOME_REAL" };
+    char *const slots[] = { g_image_root, g_job_home, g_job_tmp, g_home_real };
+    char value[PATH_MAX + 1], want[PATH_MAX], name[160];
+    int saved, ret;
+
+    /* E-28（3.15「验证」：值正好放得下）：HUE_IMAGE_ROOT、HUE_JOB_TMP、HUE_HOME_REAL 取 4095 个字节，返回 0，
+     * 读进来的值与设置的值相同，标准错误没有写明这个变量的行。HUE_JOB_HOME 的上限是 4084 个字节，见 E-30 */
+    for (size_t i = 0; i < 4; i++) {
+      if (i == 1) continue;
+      config_none();
+      make_value(value, 4095);
+      setenv(vars[i], value, 1);
+      saved = stderr_to_file(stderr_file);
+      ret = load_config();
+      stderr_restore(saved);
+      snprintf(name, sizeof name, "%s 取 4095 个字节时 load_config 的返回值", vars[i]);
+      got_config_ret("E-28", name, ret, 0);
+      snprintf(name, sizeof name, "%s 读进来的值", vars[i]);
+      got_string("E-28", name, slots[i], value);
+      snprintf(name, sizeof name, "%s 取 4095 个字节时标准错误里写明它的行数", vars[i]);
+      got_int("E-28", name, count_lines_with(stderr_file, vars[i]), 0);
+    }
+
+    /* E-29（3.15「验证」：值放不下）：四个变量各取 4096 个字节，返回非 0，标准错误有一行写明变量名 */
+    for (size_t i = 0; i < 4; i++) {
+      config_none();
+      make_value(value, 4096);
+      setenv(vars[i], value, 1);
+      saved = stderr_to_file(stderr_file);
+      ret = load_config();
+      stderr_restore(saved);
+      snprintf(name, sizeof name, "%s 取 4096 个字节时 load_config 的返回值", vars[i]);
+      got_config_ret("E-29", name, ret, 1);
+      snprintf(name, sizeof name, "%s 取 4096 个字节时标准错误里写明它的行数", vars[i]);
+      got_int("E-29", name, count_lines_with(stderr_file, vars[i]), 1);
+    }
+
+    /* E-30（3.15「怎么改」第 2 项：HUE_JOB_HOME 加上 /.hue-upper 之后也要放得下）：取 4084 个字节时返回 0，
+     * 读进来的值与设置的值相同，上层目录是它加上 /.hue-upper，标准错误没有写明它的行；取 4085 个或 4095 个字节时
+     * 返回非 0，标准错误有一行写明 HUE_JOB_HOME */
+    const size_t lens[] = { 4084, 4085, 4095 };
+    for (size_t i = 0; i < 3; i++) {
+      config_none();
+      make_value(value, lens[i]);
+      setenv("HUE_JOB_HOME", value, 1);
+      saved = stderr_to_file(stderr_file);
+      ret = load_config();
+      stderr_restore(saved);
+      snprintf(name, sizeof name, "HUE_JOB_HOME 取 %zu 个字节时 load_config 的返回值", lens[i]);
+      got_config_ret("E-30", name, ret, lens[i] > 4084);
+      if (lens[i] == 4084) {
+        got_string("E-30", "HUE_JOB_HOME 取 4084 个字节时读进来的值", g_job_home, value);
+        join(want, sizeof want, value, "/.hue-upper");
+        got_string("E-30", "HUE_JOB_HOME 取 4084 个字节时的上层目录", g_ov_upper, want);
+      }
+      snprintf(name, sizeof name, "HUE_JOB_HOME 取 %zu 个字节时标准错误里写明它的行数", lens[i]);
+      got_int("E-30", name, count_lines_with(stderr_file, "HUE_JOB_HOME"), lens[i] > 4084 ? 1 : 0);
+    }
+
+    config_none();
+  }
 }
 
 /* 第 3.5 节：不改写的情况（运行位置是 scripts/test_host.sh 的三个） */

@@ -22,20 +22,42 @@ char g_home_real[PATH_MAX];    /* 真实 HOME */
 char g_ov_upper[PATH_MAX];     /* overlay upper 路径 */
 int  g_debug = 0;
 
-void load_config(void) {
-  char *s;
-  if ((s = getenv("HUE_IMAGE_ROOT"))) snprintf(g_image_root, PATH_MAX, "%s", s);
-  else g_image_root[0] = 0;
-  if ((s = getenv("HUE_JOB_HOME"))) snprintf(g_job_home, PATH_MAX, "%s", s);
-  else snprintf(g_job_home, PATH_MAX, "/tmp/hue-job-home");
-  if ((s = getenv("HUE_JOB_TMP"))) snprintf(g_job_tmp, PATH_MAX, "%s", s);
-  else snprintf(g_job_tmp, PATH_MAX, "/tmp/hue-job-tmp");
-  if ((s = getenv("HUE_HOME_REAL"))) snprintf(g_home_real, PATH_MAX, "%s", s);
-  else snprintf(g_home_real, PATH_MAX, "/storage/Users/currentUser");
-  snprintf(g_ov_upper, PATH_MAX, "%s/.hue-upper", g_job_home);
+int load_config(void) {
+  /* 四个变量：名字、没有设置时的值、读进哪个缓冲区 */
+  static const struct { const char *name; const char *def; char *buf; } vars[] = {
+    { "HUE_IMAGE_ROOT", "",                           g_image_root },
+    { "HUE_JOB_HOME",   "/tmp/hue-job-home",          g_job_home },
+    { "HUE_JOB_TMP",    "/tmp/hue-job-tmp",           g_job_tmp },
+    { "HUE_HOME_REAL",  "/storage/Users/currentUser", g_home_real },
+  };
+  static const char upper[] = "/.hue-upper";
+  int bad = 0;
+  for (size_t i = 0; i < sizeof vars / sizeof vars[0]; i++) {
+    const char *v = getenv(vars[i].name);
+    if (!v) v = vars[i].def;
+    size_t n = strlen(v);
+    /* 值连结尾的空字符放不进 PATH_MAX 个字节时不读进来，打印一行写明是哪个变量（PB-24） */
+    if (n < PATH_MAX) memcpy(vars[i].buf, v, n + 1);
+    else {
+      fprintf(stderr, "[hue] %s is too long, not started\n", vars[i].name);
+      bad = 1;
+    }
+  }
+  if (bad) return 1;
+
+  /* 上层目录 $JOB_HOME/.hue-upper 也要放得下，也就是 HUE_JOB_HOME 不超过 4084 个字节（PB-24） */
+  size_t n = strlen(g_job_home);
+  if (n > PATH_MAX - 1 - (sizeof upper - 1)) {
+    fprintf(stderr, "[hue] HUE_JOB_HOME is too long, not started\n");
+    return 1;
+  }
+  memcpy(g_ov_upper, g_job_home, n);
+  memcpy(g_ov_upper + n, upper, sizeof upper);
+
   /* 日志开关：HUE_TRACE_DEBUG 没有设置、是空串或是 0 时关闭，其他取值打开（PB-20） */
-  s = getenv("HUE_TRACE_DEBUG");
-  g_debug = s && *s && strcmp(s, "0") != 0;
+  const char *v = getenv("HUE_TRACE_DEBUG");
+  g_debug = v && *v && strcmp(v, "0") != 0;
+  return 0;
 }
 
 /* 把 prefix 加 suffix 写进 out（大小 outsz）。放得下返回 1；放不下返回 0，这时 out 里是被截断的内容，不能用 */
