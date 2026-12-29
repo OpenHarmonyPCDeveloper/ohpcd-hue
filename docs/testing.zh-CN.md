@@ -91,7 +91,7 @@
 前置条件里的几个说法：
 
 - 本机：第 1.3 节的电脑。
-- 运行位置写 `scripts/test_host.sh`（`tests/test_hue_path.c`）的用例是宿主侧单元测试里的用例，由脚本在本机用 gcc 编译并运行，预期结果以 `tests/test_hue_path.c` 里的写法为准。四个变量都设时，`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值依次是脚本建出的临时目录下的 `image`、`job-home`、`job-tmp`、`home-real`；第 2 条规则用到的文件（T-04 到 T-06）在运行时建在这个临时目录里，用完删除（`tests/test_hue_path.c:180–209`、`517–532`）。临时目录不在 `/tmp`、`/root` 之下（E-24；`scripts/test_host.sh:44–60`）。这些用例最初是用一个不在仓库里的临时夹具核对出来的，那是它们的来历；现在不再需要夹具。
+- 运行位置写 `scripts/test_host.sh`（`tests/test_hue_path.c`）的用例是宿主侧单元测试里的用例，由脚本在本机用 gcc 编译并运行，预期结果以 `tests/test_hue_path.c` 里的写法为准。四个变量都设时，`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值依次是脚本建出的临时目录下的 `image`、`job-home`、`job-tmp`、`home-real`；第 2 条规则用到的文件（T-04 到 T-06）在运行时建在这个临时目录里，用完删除（`tests/test_hue_path.c:194–223`、`597–612`）。临时目录不在 `/tmp`、`/root` 之下（E-24；`scripts/test_host.sh:44–60`）。这些用例最初是用一个不在仓库里的临时夹具核对出来的，那是它们的来历；现在不再需要夹具。
 - 真机：第 2 节的真机。环境变量按 PolarisTerm 的做法设置 `HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`（`src/main/hue.ts:762–765`）。下文用 `$IMAGE`、`$JOB_HOME`、`$JOB_TMP`、`$HOME_REAL` 代表这四个变量的值；「四个变量都设」指它们都按这个做法设置，「四个变量都不设」指它们都没有设置。
 - 辅助程序：为测试另外编写、用 SDK 编译并签名的小程序，用来发出指定的系统调用。它的源码已经写好，在 `tests/helper/hue-test-helper.c`；本机能编译（命令见第 5.1 节第 3 项），用 SDK 编译、签名和在真机上运行要等构建机和真机。`--list` 列出 29 个子命令和各自对应的用例编号。
 
