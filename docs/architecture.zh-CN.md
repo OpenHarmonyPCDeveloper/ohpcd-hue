@@ -213,7 +213,7 @@ PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删�
 - PolarisTerm 把签名后的 `hue-init` 放在应用目录的 `out/hue-init`（`polaristerm/deps/hue.json:9-16`）。
 - 应用启动时，主进程把它复制到用户主目录下的 `.hue-bin/hue-init` 并设为可执行；目标文件的大小和内容都相同时不重复复制（`polaristerm/src/main/hue.ts:1418-1458`）。
 - 主进程只从 `.hue-bin/hue-init` 启动它（`polaristerm/src/main/hue.ts:751`、`835`、`1186`）。
-- `.hue-bin/hue-init` 不存在时，环境里的终端会话报错；任务不经 `hue-init`，直接用系统的 shell 运行（`polaristerm/src/main/hue.ts:836`、`752-753`、`781-784`）。
+- `.hue-bin/hue-init` 不存在时，环境里的终端会话报错；任务不经 `hue-init`，直接用系统的 shell 运行（`polaristerm/src/main/hue.ts:836`、`752-753`、`781-784`）。其中任务直接用系统的 shell 运行这一处，已决定改为报错（需求文档 8.7 节）；改动在 PolarisTerm 一侧，是否已经实施以 PolarisTerm 线的记录为准。
 
 ### 5.2 命令行与退出码
 
@@ -309,7 +309,7 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 7. **表的大小。** 翻转表和 `getcwd` 的缓冲区表各记 64 个进程号（`runtime/hue_init.c:173`、`201`）；设置了 `PTRACE_O_TRACECLONE`，每个线程单独占一项（`runtime/hue_init.c:293`）。超过 64 项时，新进程号的每次停顿都按进入处理（`runtime/hue_init.c:181`），`getcwd` 不再反向翻译（`runtime/hue_init.c:202-212`）。
 8. **镜像的下层会被直接改动。** `$HOME_REAL/usr/local` 下的路径，上层没有而镜像里有时，改写的结果是镜像里的路径（`runtime/hue_path.c:144-146`），读写和删除都作用在所有任务共用的镜像文件上。复制到上层和删除标记只在垫片里实现（`runtime/hue_shim.c:111-148`），垫片不参与运行。PolarisTerm 的 `polaristerm/src/main/hue.ts` 里只有给工具加执行权限的 `chmod`（129、1380 行），没有去掉写权限的代码；其他环节没有核实（第 10 节第 8 条）。
 9. **进入与返回的判断。** 第 2.3 节：`PTRACE_GET_SYSCALL_INFO` 的调用方式与手册不符，推断实际靠翻转表工作，并且每次系统调用停顿都会在跟踪器自己的栈上越界写入。影响没有核实。
-10. **`hue-init` 缺失时没有翻译。** `.hue-bin/hue-init` 不存在时，任务直接用系统的 shell 运行，不做任何路径转换（`polaristerm/src/main/hue.ts:752-753`、`781-784`）。
+10. **`hue-init` 缺失时没有翻译。** `.hue-bin/hue-init` 不存在时，任务直接用系统的 shell 运行，不做任何路径转换（`polaristerm/src/main/hue.ts:752-753`、`781-784`）。已决定改为报错（需求文档 8.7 节），改动在 PolarisTerm 一侧，是否已经实施以 PolarisTerm 线的记录为准。
 11. **路径过长。** 路径参数在 `PATH_MAX` 个字节之内没有结尾的空字符，或者翻译结果放不进缓冲区时，不改写，系统调用按原路径执行，并向标准错误打印一行日志（`runtime/hue_init.c:95-96`、`144-149`；`runtime/hue_path.c:63-81`）。评审时的做法是截断后翻译，批次 1 已改掉。
 12. **只支持 AArch64。** 第 1 节。
 13. **持续集成不编译；宿主侧的检查只覆盖路径转换部分。** 第五波之后，`.github/workflows/ci.yml:20-32` 运行十条命令（提交 `93c1182`，合并提交 `f8836a8`；命令之间夹着说明注释，在 17-19、22、29-30 行）：`bash -n scripts/build.sh` 和 `bash scripts/build.sh --help`，检查构建脚本的语法和用法输出；三条退出码核对，`-h` 应以 0 结束、`--no-such-option` 应以 2 结束、`--check` 应以 4 结束（托管运行机上没有 DevEco Studio，构建脚本找不到它的工具），不是这个退出码时那一步失败；`python scripts/scan_before_commit.py --all`，扫描全部入库的文件；`python scripts/scan_before_commit_test.py`，扫描脚本自己的测试；`bash scripts/test_host.sh`，它用 gcc 编译并运行 `tests/test_hue_path.c`（读配置、正向翻译、反向翻译，61 个用例、192 个输入），再用桩头文件对 `runtime/hue_init.c` 做语法检查；`gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c`，垫片的语法检查，警告只报告、不拦截；`python scripts/check_doc_pairs.py`，检查中英文文档的小节标题一一对应（`docs/` 下和顶层共 12 对，现在 0 对不配对）。它仍然不编译。跟踪部分的行为——ptrace 跟踪、系统调用参数的改写、`getcwd` 返回时的处理——仍然没有任何自动检查：对 `runtime/hue_init.c` 只做了语法检查，没有编译，也没有运行。这十条命令在本机（一台 x86-64 Linux 机器，用 `python3` 代替 `python`）逐条运行，退出码都是 0（2026-12-29、2026-12-30 各核对一次）；在托管运行机上的结果还没有看到（第 10 节第 14 条）。
