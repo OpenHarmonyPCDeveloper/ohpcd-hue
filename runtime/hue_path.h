@@ -25,6 +25,7 @@ extern int  g_debug;                  /* HUE_TRACE_DEBUG 是否设置 */
 void load_config(void);
 
 /* 正向翻译：容器视角的路径 orig 翻译成物理路径，写进 out。返回 1 表示有改写，0 表示不改写（out 里是原路径）。
+ * 翻译结果放不进 out 时不截断，按不改写处理，并向标准错误打印一行日志（PB-12）；out 要放得下 orig。
  * 规则的逐项说明见 docs/how-it-works.zh-CN.md。 */
 int translate_path(const char *orig, char *out, size_t outsz);
 

@@ -92,7 +92,12 @@ struct hue_syscall_info {
 #define SC_newfstatat   79
 #define SC_execve       221
 
-/* 读子进程内存（路径字符串） */
+/* read_string 在 PATH_MAX 之内没有找到结尾的空字符时返回的值：路径过长 */
+#define HUE_STRING_TOO_LONG (-1)
+
+/* 读子进程内存（路径字符串），返回字符串的长度。
+ * 在 maxlen 之内没有找到结尾的空字符时返回 HUE_STRING_TOO_LONG：路径过长，buf 里是被截断的内容，不能用（PB-12）。
+ * 读取中途失败时返回已经读到的字节数 */
 static int read_string(pid_t pid, unsigned long addr, char *buf, size_t maxlen) {
   size_t done = 0;
   while (done < maxlen - 1) {
@@ -106,7 +111,8 @@ static int read_string(pid_t pid, unsigned long addr, char *buf, size_t maxlen) 
     done += sizeof(word);
   }
   buf[maxlen - 1] = '\0';
-  return (int)done;
+  /* 循环走完（done 到了 maxlen - 1）说明没有找到空字符；中途 break 是读取失败 */
+  return done < maxlen - 1 ? (int)done : HUE_STRING_TOO_LONG;
 }
 
 /* 把字符串写进 tracee 的 scratch 区（SP-64KB），返回写入地址；失败返回 0。
@@ -135,7 +141,13 @@ static void rewrite_path_arg(pid_t pid, unsigned long arg_idx,
                              unsigned long path_addr, unsigned long sp,
                              struct user_pt_regs *regs) {
   char orig[PATH_MAX], translated[PATH_MAX];
-  if (read_string(pid, path_addr, orig, PATH_MAX) <= 0) return;
+  int n = read_string(pid, path_addr, orig, PATH_MAX);
+  if (n < 0) {
+    /* 路径超过 PATH_MAX 个字节：不改写，这个系统调用按原路径执行（PB-12） */
+    fprintf(stderr, "[hue] pid=%d path too long, not rewritten\n", pid);
+    return;
+  }
+  if (n == 0) return;
   if (orig[0] != '/') return;  /* 相对路径透传 */
 
   if (!translate_path(orig, translated, PATH_MAX)) return;

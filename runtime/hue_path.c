@@ -36,7 +36,27 @@ void load_config(void) {
   g_debug = getenv("HUE_TRACE_DEBUG") != NULL;
 }
 
-/* 路径翻译核心（返回 1=有改写） */
+/* 把 prefix 加 suffix 写进 out（大小 outsz）。放得下返回 1；放不下返回 0，这时 out 里是被截断的内容，不能用 */
+static int join_fits(char *out, size_t outsz, const char *prefix, const char *suffix) {
+  int n = snprintf(out, outsz, "%s%s", prefix, suffix);
+  return n >= 0 && (size_t)n < outsz;
+}
+
+/* 翻译结果放不进 out（PB-12）：不截断，按原路径处理——out 里写回原路径，并向标准错误打印一行日志。
+ * out 放得下 orig 是调用方的责任（hue-init 里两个缓冲区都是 PATH_MAX） */
+static int too_long(const char *orig, char *out, size_t outsz) {
+  snprintf(out, outsz, "%s", orig);
+  fprintf(stderr, "[hue] path too long, not rewritten\n");
+  return 0;
+}
+
+/* 把 prefix 加 suffix 作为翻译结果写进 out：放得下返回 1（有改写），放不下按 too_long 处理 */
+static int emit(const char *orig, char *out, size_t outsz, const char *prefix, const char *suffix) {
+  if (join_fits(out, outsz, prefix, suffix)) return 1;
+  return too_long(orig, out, outsz);
+}
+
+/* 路径翻译核心（返回 1=有改写）。翻译结果放不进 out 时不改写，返回 0（PB-12） */
 int translate_path(const char *orig, char *out, size_t outsz) {
   out[0] = '\0';
   if (!orig || orig[0] != '/') { snprintf(out, outsz, "%s", orig ? orig : ""); return 0; }
@@ -48,24 +68,22 @@ int translate_path(const char *orig, char *out, size_t outsz) {
   if (strncmp(orig, g_home_real, hl) == 0 && (orig[hl] == '\0' || orig[hl] == '/')) {
     const char *rel = orig + hl;
     if (strncmp(rel, "/usr/local", 10) == 0 && (rel[10] == '\0' || rel[10] == '/')) {
+      /* 上层或下层的路径放不进 PATH_MAX 时不改写（PB-12） */
       char up[PATH_MAX], lo[PATH_MAX];
-      snprintf(up, PATH_MAX, "%s%s", g_ov_upper, rel);
-      if (access(up, F_OK) == 0) { snprintf(out, outsz, "%s", up); return 1; }
+      if (!join_fits(up, sizeof up, g_ov_upper, rel)) return too_long(orig, out, outsz);
+      if (access(up, F_OK) == 0) return emit(orig, out, outsz, up, "");
       /* lower=镜像 rootfs 直连（曾误拼 /storage/Users/currentUser 中间层——
        * 镜像 COPY 布局在 <root>/usr/local，中间层不存在致 open 恒 ENOENT）。
        * 没有镜像（HUE_IMAGE_ROOT 为空）时不检查下层（PB-18） */
       if (g_image_root[0]) {
-        snprintf(lo, PATH_MAX, "%s%s", g_image_root, rel);
-        if (access(lo, F_OK) == 0) { snprintf(out, outsz, "%s", lo); return 1; }
+        if (!join_fits(lo, sizeof lo, g_image_root, rel)) return too_long(orig, out, outsz);
+        if (access(lo, F_OK) == 0) return emit(orig, out, outsz, lo, "");
       }
-      snprintf(out, outsz, "%s%s", g_ov_upper, rel);  /* 新文件 → upper */
-      return 1;
+      return emit(orig, out, outsz, g_ov_upper, rel);  /* 新文件 → upper */
     }
     /* ~/.hue/ 只读飞地——透传到镜像存储区。没有镜像时这一条不生效，落到下面「其余路径不变」（PB-18） */
     if (g_image_root[0] && strncmp(rel, "/.hue", 5) == 0 && (rel[5] == '\0' || rel[5] == '/')) {
-      /* ~/.hue/ 只读飞地——透传到镜像存储区 */
-      snprintf(out, outsz, "%s%s", g_image_root, rel + 5);
-      return 1;
+      return emit(orig, out, outsz, g_image_root, rel + 5);
     }
     /* 宿主 HOME 其他路径：透传（v9）——容器内可通过 /storage/Users/currentUser
      * 访问真实 HOME 内容。容器自己的私有 HOME 在 /root（$JOB_HOME）。 */
@@ -75,14 +93,12 @@ int translate_path(const char *orig, char *out, size_t outsz) {
 
   /* /root → Job 私有 HOME（容器 HOME 语义，docker 同款；hueShellEnv 设 HOME=/root） */
   if (strcmp(orig, "/root") == 0 || strncmp(orig, "/root/", 6) == 0) {
-    snprintf(out, outsz, "%s%s", g_job_home, orig + 5);
-    return 1;
+    return emit(orig, out, outsz, g_job_home, orig + 5);
   }
 
   /* /tmp/ → Job 物理路径 */
   if (strcmp(orig, "/tmp") == 0 || strncmp(orig, "/tmp/", 5) == 0) {
-    snprintf(out, outsz, "%s%s", g_job_tmp, orig + 4);
-    return 1;
+    return emit(orig, out, outsz, g_job_tmp, orig + 4);
   }
 
   if (g_image_root[0]) {
@@ -93,17 +109,14 @@ int translate_path(const char *orig, char *out, size_t outsz) {
       return 0;
     }
     if (strcmp(orig, "/bin") == 0 || strncmp(orig, "/bin/", 5) == 0) {
-      snprintf(out, outsz, "%s%s", g_image_root, orig);
-      return 1;
+      return emit(orig, out, outsz, g_image_root, orig);
     }
     if (strcmp(orig, "/usr/bin") == 0 || strncmp(orig, "/usr/bin/", 9) == 0) {
-      snprintf(out, outsz, "%s%s", g_image_root, orig);
-      return 1;
+      return emit(orig, out, outsz, g_image_root, orig);
     }
     if (strncmp(orig, "/usr/local/", 11) == 0) {
       /* 镜像 rootfs 直连（同 /bin 规则；曾误拼 /storage/Users/currentUser 中间层） */
-      snprintf(out, outsz, "%s%s", g_image_root, orig);
-      return 1;
+      return emit(orig, out, outsz, g_image_root, orig);
     }
   }
 
@@ -126,8 +139,7 @@ int translate_path(const char *orig, char *out, size_t outsz) {
 
   /* 白名单之外 → 镜像根（含 / 本身） */
   if (g_image_root[0]) {
-    snprintf(out, outsz, "%s%s", g_image_root, orig);
-    return 1;
+    return emit(orig, out, outsz, g_image_root, orig);
   }
 
   /* 无镜像根配置时透传 */

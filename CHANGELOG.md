@@ -32,3 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path at the top level of the file system but is left unchanged, and for
   `$HOME_REAL/usr/local/…` the physical `/usr/local/…` is no longer checked for the
   path; it goes to the upper directory as before (PB-18).
+- A path longer than 4095 bytes is no longer truncated before translation. When the
+  translated path does not fit in the buffer, `translate_path` returns the path
+  unchanged; when no terminating null is found within `PATH_MAX`, `hue-init` does not
+  rewrite the path argument. In both cases one line is printed on standard error
+  (PB-12).

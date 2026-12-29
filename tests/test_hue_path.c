@@ -11,6 +11,7 @@
  * 在运行时建在里面，用完删除。镜像根目录不能放在 /tmp 或 /root 之下（E-24）。
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,6 +111,8 @@ static void got_int(const char *id, const char *name, int got, int want) {
 /* ---- 夹具 ---------------------------------------------------------------------- */
 /* 四个变量都设时，HUE_IMAGE_ROOT、HUE_JOB_HOME、HUE_JOB_TMP、HUE_HOME_REAL 的值 */
 static char image_root[PATH_MAX], job_home[PATH_MAX], job_tmp[PATH_MAX], home_real[PATH_MAX];
+/* E-18 把标准错误转到这个文件上，数里面说明路径过长的行数 */
+static char stderr_file[PATH_MAX];
 /* 第 2 条规则用到的文件（T-04 到 T-06） */
 static char lo_only[PATH_MAX], lo_both[PATH_MAX], up_only[PATH_MAX], up_both[PATH_MAX];
 
@@ -124,6 +127,34 @@ static void fixture_path(char *buf, size_t size, const char *base, const char *s
     fprintf(stderr, "夹具：夹具目录的路径太长\n");
     exit(2);
   }
+}
+
+/* 把标准错误转到文件 path 上（之后写到标准错误的内容都进这个文件），返回原来的文件描述符，交给 stderr_restore */
+static int stderr_to_file(const char *path) {
+  fflush(stderr);
+  int saved = dup(2);
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (saved < 0 || fd < 0) fixture_error("不能把标准错误转到文件上", path);
+  dup2(fd, 2);
+  close(fd);
+  return saved;
+}
+
+static void stderr_restore(int saved) {
+  fflush(stderr);
+  dup2(saved, 2);
+  close(saved);
+}
+
+/* 文件 path 里含有 needle 的行数 */
+static int count_lines_with(const char *path, const char *needle) {
+  FILE *f = fopen(path, "r");
+  if (!f) fixture_error("打不开记录标准错误的文件", path);
+  char line[512];
+  int n = 0;
+  while (fgets(line, sizeof line, f)) if (strstr(line, needle)) n++;
+  fclose(f);
+  return n;
 }
 
 /* 建出 path 的各级目录（path 的最后一段是文件名，不建） */
@@ -296,19 +327,68 @@ static void section_3_4(void) {
   fwd("E-17", "", "//bin/sh", 1, image_root, "//bin/sh");
   fwd("E-17", "", "/bin//sh", 1, image_root, "/bin//sh");
 
-  /* E-18：4090 个字符的路径，/ 加 4089 个 a。
-   * 现行行为（F-06）：$IMAGE 加原路径超过 PATH_MAX，输出被 snprintf 截断，没有报告。是否修改另行决定 */
+  /* E-18，按 PB-12：翻译结果放不进缓冲区时不截断，改为不改写——返回 0、输出原路径，并向标准错误打印一行日志。
+   * 原来的现行行为（F-06）是 4090 个字符的路径返回 1、输出被截断成 4095 个字符。
+   * 其余输入是边界：$IMAGE 加原路径、或者第 1 条规则里上层目录的路径，正好放得下的最长路径（改写，没有日志），
+   * 和比它长一个字符的路径（不改写，一行日志） */
   {
-    char in[PATH_MAX * 2], out[PATH_MAX];
+    char in[PATH_MAX * 2], out[PATH_MAX], want[PATH_MAX];
+    int saved, ret, ok;
     in[0] = '/';
     memset(in + 1, 'a', 4089);
     in[4090] = '\0';
-    int ret = translate_path(in, out, sizeof out);
-    int ok = ret == 1 && strlen(out) == PATH_MAX - 1 && strncmp(out, image_root, strlen(image_root)) == 0;
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    ok = ret == 0 && strcmp(out, in) == 0;
     record_result("E-18", ok);
     if (!ok)
-      printf("不符合 E-18：translate_path 输入 4090 个字符，预期返回 1、输出 %d 个字符；实际返回 %d、输出 %zu 个字符\n",
-             PATH_MAX - 1, ret, strlen(out));
+      printf("不符合 E-18：translate_path 输入 4090 个字符，预期返回 0、输出原路径；实际返回 %d、输出 %zu 个字符\n",
+             ret, strlen(out));
+    got_int("E-18", "输入 4090 个字符时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 1);
+
+    size_t n = PATH_MAX - 1 - strlen(image_root);   /* 正好放得下时原路径的长度 */
+    in[0] = '/';
+    memset(in + 1, 'a', n - 1);
+    in[n] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    join(want, sizeof want, image_root, in);
+    record("E-18", "translate_path", in, ret, out, 1, want);
+    got_int("E-18", "正好放得下时标准错误里说明路径过长的行数", count_lines_with(stderr_file, "path too long"), 0);
+
+    in[n] = 'a';
+    in[n + 1] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    record("E-18", "translate_path", in, ret, out, 0, in);
+    got_int("E-18", "比正好放得下长一个字符时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 1);
+
+    /* 第 1 条规则（$HOME_REAL/usr/local/…）：上层目录里的路径正好放得下时照常改写，长一个字符时不改写 */
+    size_t k = PATH_MAX - 1 - strlen(g_ov_upper) - strlen("/usr/local/");
+    size_t in_len = join(in, sizeof in, home_real, "/usr/local/");
+    memset(in + in_len, 'a', k);
+    in[in_len + k] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    join(want, sizeof want, g_ov_upper, in + strlen(home_real));
+    record("E-18", "translate_path", in, ret, out, 1, want);
+    got_int("E-18", "第 1 条规则的路径正好放得下时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 0);
+
+    in[in_len + k] = 'a';
+    in[in_len + k + 1] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    record("E-18", "translate_path", in, ret, out, 0, in);
+    got_int("E-18", "第 1 条规则的路径比正好放得下长一个字符时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 1);
   }
 
   /* E-19 到 E-21，按 PB-17：以 $HOME_REAL、$HOME_REAL/usr/local、$HOME_REAL/.hue、$IMAGE 开头的判断都要求前缀后面是
@@ -434,6 +514,7 @@ int main(int argc, char **argv) {
   fixture_path(job_home, sizeof job_home, base, "/job-home");
   fixture_path(job_tmp, sizeof job_tmp, base, "/job-tmp");
   fixture_path(home_real, sizeof home_real, base, "/home-real");
+  fixture_path(stderr_file, sizeof stderr_file, base, "/stderr.txt");
   fixture_path(lo_only, sizeof lo_only, base, "/image/usr/local/bin/lo-only");
   fixture_path(lo_both, sizeof lo_both, base, "/image/usr/local/bin/both");
   fixture_path(up_only, sizeof up_only, base, "/job-home/.hue-upper/usr/local/bin/up-only");
