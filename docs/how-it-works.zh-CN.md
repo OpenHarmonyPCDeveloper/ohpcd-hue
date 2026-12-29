@@ -2,13 +2,13 @@
 
 [English](how-it-works.md) | [简体中文](how-it-works.zh-CN.md)
 
-本文说明 `runtime/` 里两个源文件各做什么：路径转换跟踪器 `hue-init` 怎样翻译系统调用里的路径参数，垫片 `libhueshim.so` 拦截哪些函数，以及镜像遵守的目录约定。内容以 `runtime/hue_init.c`、`runtime/hue_shim.c` 和[镜像规范](image-spec.zh-CN.md)为准；文中的路径相对于仓库根目录。
+本文说明 `runtime/` 里的源文件各做什么：路径转换跟踪器 `hue-init` 怎样翻译系统调用里的路径参数，垫片 `libhueshim.so` 拦截哪些函数，以及镜像遵守的目录约定。内容以 `runtime/hue_init.c`、`runtime/hue_path.c`、`runtime/hue_shim.c` 和[镜像规范](image-spec.zh-CN.md)为准；文中的路径相对于仓库根目录。
 
 ## 1. 组成
 
 | 部分 | 源文件 | 产物 | 做什么 |
 |---|---|---|---|
-| 路径转换跟踪器 | `runtime/hue_init.c` | `hue-init`，可执行文件 | 以 `hue-init <命令> [参数…]` 启动一个程序，用 ptrace 跟踪它和它的子进程，在系统调用进入时改写路径参数（第 2 节） |
+| 路径转换跟踪器 | `runtime/hue_init.c`（跟踪部分）、`runtime/hue_path.c` 和 `runtime/hue_path.h`（路径转换部分） | `hue-init`，可执行文件 | 以 `hue-init <命令> [参数…]` 启动一个程序，用 ptrace 跟踪它和它的子进程，在系统调用进入时改写路径参数（第 2 节） |
 | 垫片 | `runtime/hue_shim.c` | `libhueshim.so`，共享库 | 拦截 26 个与文件、目录、运行程序有关的 libc 函数，先改写路径再调用真正的函数（第 3 节） |
 
 垫片按 `LD_PRELOAD` 的方式使用。[镜像规范](image-spec.zh-CN.md)在「平台约束」里记有：这个平台的 musl 动态链接器忽略 `LD_PRELOAD`，环境一致性由 `hue-init` 保障。

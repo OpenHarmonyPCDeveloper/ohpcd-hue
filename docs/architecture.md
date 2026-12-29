@@ -2,7 +2,7 @@
 
 [English](architecture.md) | [简体中文](architecture.zh-CN.md)
 
-This document describes what ohpcd-hue is today: what it consists of, how it runs, what it agrees on with the PolarisTerm terminal, where its documents and its code disagree, its known limits, and how it could evolve. It comes from a read-only review: nothing was built and nothing was run on a device. Versions used as the basis: commit `5b07126` of this repository (version 0.1.0); commit `7559a50` of the local copy of PolarisTerm (written below as `polaristerm/…`); the records that concern this line in the company-wide architecture repository (written below as `ohpcd-architecture/…`). Review date: 2026-12-29. Line numbers refer to these commits. The things that were not verified are collected in section 10.
+This document describes what ohpcd-hue is today: what it consists of, how it runs, what it agrees on with the PolarisTerm terminal, where its documents and its code disagree, its known limits, and how it could evolve. It comes from a read-only review: nothing was built and nothing was run on a device. Versions used as the basis: commit `5b07126` of this repository (version 0.1.0); commit `7559a50` of the local copy of PolarisTerm (written below as `polaristerm/…`); the decision records of the company-wide architecture repository. Review date: 2026-12-29. Line numbers refer to these commits. The things that were not verified are collected in section 10.
 
 ## 1. What it is, and what it is not
 
@@ -13,9 +13,11 @@ This document describes what ohpcd-hue is today: what it consists of, how it run
 | Path-translation tracer | `hue-init`, an executable | Starts a program as `hue-init <command> [args...]`, traces it and its child processes with ptrace, and rewrites path arguments when a system call is entered | `runtime/hue_init.c:1-13` |
 | Shim | `libhueshim.so`, a shared library | Interposes 26 libc functions in the `LD_PRELOAD` way | `runtime/hue_shim.c:1-4`, `docs/how-it-works.zh-CN.md:172-182` |
 
-Besides these, the repository holds the build, check and signing script `scripts/build.sh`, the pre-commit scanner `scripts/scan_before_commit.py`, and three documents (build, how it works, image specification) (`README.zh-CN.md:30-45`).
+`runtime/` holds three C source files and one header file: `hue_init.c` is the ptrace tracing part; `hue_path.c` and `hue_path.h` are the path translation part (reading the configuration, `translate_path`, `reverse_translate`), which is linked into `hue-init` together with `hue_init.c`; `hue_shim.c` is the shim.
 
-**Where it sits in PolarisTerm.** Pulling, importing and building images, job management and the user interface all live in the main process of PolarisTerm, in `polaristerm/src/main/hue.ts` (1,578 lines). This repository provides only the two runtime files, which PolarisTerm takes "by version plus SHA-256" (`polaristerm/deps/hue.json:1-27`, `ohpcd-architecture/06-决定记录.md:55`).
+Besides these, the repository holds the build, check and signing script `scripts/build.sh`, the pre-commit scanner `scripts/scan_before_commit.py`, the host-side test entry point `scripts/test_host.sh` with its cases in `tests/test_hue_path.c` (section 7.2, item 13), and three documents (build, how it works, image specification) (`README.zh-CN.md:30-45`).
+
+**Where it sits in PolarisTerm.** Pulling, importing and building images, job management and the user interface all live in the main process of PolarisTerm, in `polaristerm/src/main/hue.ts` (1,578 lines). This repository provides only the two runtime files, which PolarisTerm takes "by version plus SHA-256" (`polaristerm/deps/hue.json:1-27`; the decision records of the company-wide architecture repository).
 
 **What it is not.**
 
@@ -24,7 +26,8 @@ Besides these, the repository holds the build, check and signing script `scripts
 - Not a security boundary: it does not change the identity or privileges of a process and has no namespaces, mount points or chroot; several system directories and the real home directory are handed to the kernel under their original paths (section 7.3). The documentation of PolarisTerm also states that "the HUE environment runs with the application's own privileges" (`polaristerm/docs/security.zh-CN.md:108`).
 - AArch64 only: the code uses `struct user_pt_regs` and `asm/ptrace.h` (`runtime/hue_init.c:45`, `55`, `248-250`), and its system call numbers are the AArch64 ones (`runtime/hue_init.c:78-92`).
 - Not compiled in continuous integration: CI only checks the script syntax, the usage output and the scan (`.github/workflows/ci.yml:17-22`).
-- No code relationship with ohpcd-runner or the other ohpcd repositories (verified by the project manager's search; `ohpcd-architecture/07-模块分解.md:404-414`).
+
+**Relation to the other ohpcd repositories.** There is no code relationship with ohpcd-runner: HUE does not occur in its tracked files. ohpcd-artifacts and ohpcd-platform do refer to HUE: the artifact manifest has an `image` category (described as "HUE images") and its version entries carry a `hue_meta` field; when the engine of PolarisTerm pulls an image from the artifact repository it reads the shell and the environment variables from `hue_meta` (`polaristerm/src/main/hue.ts:390`, `432-438`). These two are conventions of the artifact manifest, not calls into the code of this repository (the search is described in section 10, item 12).
 
 ## 2. Parts and how they run
 
@@ -115,7 +118,7 @@ PolarisTerm does not use the shim when it runs jobs today: before running throug
 <!-- Compiler arguments: scripts/build.sh, lines 195, 270 and 271. -->
 | Artifact | Source file | Compiler arguments | Basis |
 |---|---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c` | `--target=aarch64-linux-ohos`, `--sysroot=<the SDK's sysroot>`, `-O2` | `scripts/build.sh:195`, `270` |
+| `dist/hue-init` | `runtime/hue_init.c`, `runtime/hue_path.c` | `--target=aarch64-linux-ohos`, `--sysroot=<the SDK's sysroot>`, `-O2` | `scripts/build.sh:195`, `270` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | The same, plus `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:271` |
 
 The freshly compiled files are first checked in a temporary directory: the architecture is ELF64, little endian, AArch64; the program interpreter of `hue-init` is `/lib/ld-musl-aarch64.so.1`; they depend only on `libc.so`; `hue-init` exports no symbols of its own but keeps its symbol table, and `libhueshim.so` exports exactly the 26 shim functions (`scripts/build.sh:125-180`). Only files that pass are written to `dist/`, and `dist/SHA256SUMS` is written as well (`scripts/build.sh:272-290`).
@@ -266,7 +269,7 @@ The table below compares the image specification, the description of how the run
 | 6 | Every other path | Pass through, native behaviour (line 93) | Translated to a location under the image root (line 93) | The help text says "every other path: inside the image (root semantics)" (`polaristerm/src/main/hue.ts:884`) | Agrees with "How it works" (`runtime/hue_init.c:236-240`) |
 | 7 | The two layers (`~/usr/local`) | Writing an existing file copies it to upper first; deleting a lower file writes a whiteout marker; directory listings are merged (lines 95-103) | Upper directory first, then the image (lines 85 and 206) | Not involved | Only the path is chosen: upper when it has the path, otherwise the image when it has it, otherwise upper; there is no copy-up, no whiteout marker and no merged listing (`runtime/hue_init.c:164-174`). These exist only in the shim (`runtime/hue_shim.c:111-148`, `214-228`), which takes no part in running jobs |
 | 8 | Build flow and management commands | HUE panel, Huefile, `hue run`, `hue verify`, image registration (lines 115-131, 51 and 149-150); calls itself "the single binding source" (line 3) | Not described | Building is done by the main process interpreting a subset of Dockerfile instructions (`polaristerm/src/main/hue.ts:9-10`, `1167-1209`, `polaristerm/docs/known-limitations.zh-CN.md:55`); the management functions are functions in the main process and IPC channels (`polaristerm/src/preload/index.ts:128-147`) | This repository has none of these commands or the panel; the words occur only in the specification |
-| 9 | Where images are stored | A device storage path `…/files/hue/roots/<id>/`, and `.hue/<tag>/` under the user's home directory (lines 53-62) | Not described | `hue/` under the application data directory (`polaristerm/docs/security.zh-CN.md:108`, `polaristerm/src/main/index.ts:1577`); the old location has been migrated (`polaristerm/src/main/hue.ts:1477-1479`) | This repository stores no images. `ohpcd-architecture/08-详细架构图集.md:119` records this as unresolved |
+| 9 | Where images are stored | A device storage path `…/files/hue/roots/<id>/`, and `.hue/<tag>/` under the user's home directory (lines 53-62) | Not described | `hue/` under the application data directory (`polaristerm/docs/security.zh-CN.md:108`, `polaristerm/src/main/index.ts:1577`); the old location has been migrated (`polaristerm/src/main/hue.ts:1477-1479`) | This repository stores no images. The atlas of the company-wide architecture records this as unresolved |
 | 10 | The shim | `LD_PRELOAD` is not available; `hue-init` provides environmental consistency (line 13) | The shim is one of the two parts (lines 9-14 and 118-187) | The documentation says the shim takes no part (`polaristerm/docs/known-limitations.zh-CN.md:54`) but it is still shipped (`polaristerm/deps/hue.json:17-25`); `buildEnv` sets `LD_PRELOAD` when the shim file exists (`polaristerm/src/main/hue.ts:680-683`) and it is deleted before running through `hue-init` (same file, lines 756-757) | The shim is compiled and checked (`scripts/build.sh:185`, `271`); nothing on the path of running a job loads it |
 | 11 | One place in the terminal's documents | Not involved | Not involved | The architecture document of the terminal says that when running through `hue-init` all of the shim's variables are deleted (`polaristerm/docs/architecture.zh-CN.md:226`) | Only five are deleted (`polaristerm/src/main/hue.ts:756-761`); `HUE_OV_VIEW`, `HUE_OV_LOWER` and `HUE_OV_UPPER` stay in the environment |
 | 12 | One place in a source comment | Not involved | Not involved | The `HOME` of a terminal session is the real home directory (`polaristerm/src/main/hue.ts:853`) | The comment at `runtime/hue_init.c:186` says "hueShellEnv sets HOME=/root", which does not match the terminal's code |
@@ -300,7 +303,7 @@ The table below compares the image specification, the description of how the run
 10. **No translation when `hue-init` is missing.** When `.hue-bin/hue-init` does not exist, jobs run directly with the system shell and no path is translated at all (`polaristerm/src/main/hue.ts:752-753`, `781-784`).
 11. **Long paths.** A path longer than 4095 bytes is truncated before it is translated (`runtime/hue_init.c:117-131`, `251`).
 12. **AArch64 only.** Section 1.
-13. **Continuous integration does not compile, and the repository has no tests of the behaviour of `hue-init`.** `.github/workflows/ci.yml:17-22`; `scripts/scan_before_commit_test.py` only tests the scanner.
+13. **Continuous integration does not compile, and the host-side tests cover only the path translation part.** `.github/workflows/ci.yml:17-22` only checks the script syntax, the usage output and the scan; it neither compiles nor runs tests. `scripts/scan_before_commit_test.py` only tests the scanner. `scripts/test_host.sh` compiles and runs `tests/test_hue_path.c` with gcc on the host (reading the configuration, forward translation, reverse translation; 58 cases with 155 inputs, run successfully on an x86-64 Linux machine on 2026-12-29) and then checks the syntax of `runtime/hue_init.c`. It does not cover ptrace tracing, the rewriting of system call arguments or the handling of the return of `getcwd`; those parts still have no tests.
 
 ### 7.3 When a program sees or changes files outside the image
 
@@ -331,7 +334,7 @@ The instruction of 2026-12-29 from the owner is that ohpcd-hue is a user-space "
 
 **Recommended route.** First do the document corrections of option A and fix the defects of section 7 (as the next version of the runtime), then move the engine logic in two steps as in option B: the first step splits it inside PolarisTerm and adds tests without changing behaviour; the second step moves the core into this repository and refers to it by version. Option C is evaluated when a need arises "to use HUE outside an Electron application".
 
-Option B agrees with what `ohpcd-architecture/06-决定记录.md:55` records: the engine logic enters as the second step, once the layering has been done, at a time to be arranged.
+Option B agrees with the decision records of the company-wide architecture repository: the engine logic enters as the second step, once the layering has been done, at a time to be arranged.
 
 ## 9. Matters for the owner or the chief architect to decide
 
@@ -358,21 +361,21 @@ Option B agrees with what `ohpcd-architecture/06-决定记录.md:55` records: th
 
 ### 9.4 How the engine logic enters this repository
 
-- **Background.** The engine logic is in `hue.ts` of PolarisTerm (1,578 lines), connected to this repository only by "version plus SHA-256" (`ohpcd-architecture/06-决定记录.md:55`). The owner's direction is binary form, like the runner, integrated by other applications.
+- **Background.** The engine logic is in `hue.ts` of PolarisTerm (1,578 lines), connected to this repository only by "version plus SHA-256" (the decision records of the company-wide architecture repository). The owner's direction is binary form, like the runner, integrated by other applications.
 - **Options.** A, B and C of section 8.
 - **Recommendation.** B, in two steps; the interface of `hue-init` keeps the compatible parts of section 5.5 unchanged.
-- **Effect of leaving it undecided.** This repository continues to hold only two source files; `hue.ts` keeps growing inside PolarisTerm, and the cost of splitting it grows with it.
+- **Effect of leaving it undecided.** This repository continues to hold only the three C source files and the one header file of the runtime; `hue.ts` keeps growing inside PolarisTerm, and the cost of splitting it grows with it.
 
 ### 9.5 How fixes of runtime defects are released
 
-- **Background.** Fixing the defects of section 7.2 changes which files programs see, which is a change of behaviour. Every change requires signing again and updating the SHA-256 recorded in `deps/hue.json` (`polaristerm/deps/hue.json:9-25`); checks on a device can only be done on a computer that has the development tools, the signing material and a device (`ohpcd-architecture/06-决定记录.md:326-327`).
+- **Background.** Fixing the defects of section 7.2 changes which files programs see, which is a change of behaviour. Every change requires signing again and updating the SHA-256 recorded in `deps/hue.json` (`polaristerm/deps/hue.json:9-25`); checks on a device can only be done on a computer that has the development tools, the signing material and a device (the decision records of the company-wide architecture repository).
 - **Options.** (1) Collect the fixes into the next minor version (0.2.0), with one signing, one check on a device and one update of `deps/hue.json`. (2) Fix and release each one separately.
 - **Recommendation.** (1). Fix the telling of an entry from a return first (section 7.2, item 9), then complete the system calls that take a path (section 4).
 - **Effect of leaving it undecided.** The defects stay in the version that has been distributed; the gap between the image specification and the code cannot close.
 
 ### 9.6 Which record of where images are stored is authoritative
 
-- **Background.** The image specification gives two places (`docs/image-spec.zh-CN.md:53-62`); PolarisTerm actually stores them under `hue/` in the application data directory (`polaristerm/docs/security.zh-CN.md:108`); the atlas of the company-wide architecture records this as unresolved (`ohpcd-architecture/08-详细架构图集.md:119`).
+- **Background.** The image specification gives two places (`docs/image-spec.zh-CN.md:53-62`); PolarisTerm actually stores them under `hue/` in the application data directory (`polaristerm/docs/security.zh-CN.md:108`); the atlas of the company-wide architecture records this as unresolved.
 - **Options.** (1) The implementation of PolarisTerm is authoritative and the specification is changed. (2) PolarisTerm is changed to match the specification.
 - **Recommendation.** (1). The `.hue/<tag>/` under the user's home directory in the specification is the location before the migration (`polaristerm/src/main/hue.ts:1477-1479`).
 - **Effect of leaving it undecided.** This item stays open in the atlas.
@@ -390,4 +393,5 @@ Option B agrees with what `ohpcd-architecture/06-决定记录.md:55` records: th
 9. Which HTTP and TLS libraries are available on the target platform (the premise of option C in section 8).
 10. The actual path of the application data directory on the device, and whether the device storage path in the specification is the same.
 11. What actually happens when the toggle table holds more than 64 entries.
-12. Whether other ohpcd repositories refer to HUE: this relies on the project manager's search; it was not repeated for this document.
+12. Whether other ohpcd repositories refer to HUE: the statement in section 1 comes from the search made for this document. In the tracked files of the seven related repositories (ohpcd-runner, ohpcd-platform, ohpcd-artifacts, ohpcd, ohpcd-ai, ohpcd-ci and ohpcd-kernel) it searched for the keyword `hue` (case-insensitive, whole word) and for `hue_meta`, `hue-init`, `ohpcd-hue`, `HUE 镜像` and `HUE 容器`, then read every hit: lines that merely contain these letters, such as colour hues and checksums, are not counted as references. Only ohpcd-platform and ohpcd-artifacts refer to HUE, as described in section 1; the other five do not. The search did not cover untracked files, and did not cover application repositories other than PolarisTerm.
+13. The line numbers in this document refer to the code as reviewed (commit `5b07126`). Since then the path translation part has been split into `runtime/hue_path.c` and `runtime/hue_path.h` (that is where `load_config`, `translate_path` and `reverse_translate` are now), and the bases in sections 2.6, 3 and 4 that name `runtime/hue_init.c` have not yet been updated to the new file and line numbers; carrying out the fix plan will change what these functions do again, so the line numbers and the truth tables are left to be updated together after that.
