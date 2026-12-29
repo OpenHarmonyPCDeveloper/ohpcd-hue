@@ -346,6 +346,280 @@ The instruction of 2026-12-29 from the owner is that ohpcd-hue is a user-space "
 
 Option B agrees with the decision records of the company-wide architecture repository: the engine logic enters as the second step, once the layering has been done, at a time to be arranged.
 
+Sections 8.1 to 8.9 below were written on 2026-12-30 as input to a decision for section 8.1 of the requirements document (pending decision D1): whether the engine logic moves into this repository and in what form. They only compare; they do not choose for the owner or the chief architect, and what has to be decided is listed in 8.9. They are based on PolarisTerm commit `ca81710` and ohpcd-runner commit `e08e537`; only code and documents were read, nothing was built and nothing was run on a device. The interface contract concerned is in section 4 of the [continuous integration flow](ci-flow.md).
+
+### 8.1 What the engine logic consists of today
+
+The basis is PolarisTerm commit `ca81710`. The line numbers in this section and in 8.2 refer to that commit, and the repository name is left out of paths.
+
+At this commit `src/main/hue.ts` is 1,598 lines (the 1,578 lines written in the table at the start of section 8 and in section 3.2 of the requirements document are from an earlier commit). Two further modules are used only by `hue.ts` and by unit tests: `src/main/hue-pull-check.ts` (80 lines; fetches the manifest and the config blob by digest and checks registry addresses) and `src/main/hue-task-launch.ts` (28 lines; decides whether a task runs through `hue-init`). Unit tests exist only for these two modules (`tests/unit/hue-pull-check.test.mjs`, `tests/unit/hue-task-launch.test.mjs`); the engine functions in `hue.ts` have no unit tests.
+
+The table lists the engine logic in `src/main/hue.ts` by function. "Lines" is the length of the line ranges, including blank lines and comments.
+
+| Function | Lines | Lines (approx.) | Interfaces, libraries and commands used |
+|---|---|---|---|
+| Metadata management | types 33-55; paths and reading/writing 57-70; image table 104-107; directory size 108-119; job table 630-632; build cache 1145, 1243; registry list 164-169, 278-284 | 70 | `fs`, `path`, `crypto` (107: the image id is a random string); three JSON files `meta/images.json`, `meta/jobs.json`, `meta/build-cache.json` |
+| Pull from an image registry | `ociGet`, `ociToken`, `fetchToFile` 333-382; `huePull` 472-559 | 138 | the global `fetch`; `crypto` (366); `fs` streams (367-379); `fetchVerified` (511, 523; `src/main/hue-pull-check.ts:22`); unpacking from the row "Import from a local archive" |
+| Pull from the general artifact repository | `huePullGeneric` 387-451 | 65 | the global `fetch`; `os.release` (409); `fetchToFile` (424); `crypto` (428); local archive import (435) |
+| Download from a URL | `huePullUrl` 456-469 | 14 | `fetchToFile` (462); local archive import (465) |
+| Import from a local archive | `applyLayer` 121-152; `hueImport` 560-623 | 96 | the system's `tar` (125, 128, 569); `fs` (609: a whole layer is read into memory); `crypto` (610); `shell` (78-92, runs commands through the system shell, 71-76) |
+| Build an image | `parseHuefile`, `splitStep`, `hueBuild` 1112-1336; `hueBasePython` 1362-1414 | 278 | `hue-init` (1206); the system's `cp`, `find`, `xargs`, `md5sum`, `ln`, `chmod` (1159, 1184, 1223, 1393-1400); `crypto` (1162); `fs` symlink operations (1245-1330); the image table |
+| Run a one-shot task | `buildEnv` 689-736; `HueRunOpts` 738-748; `hueRun`, `hueRunGo` 750-850; job table and temporary directories 627-687; `hueKillJob` 1102-1110 | 230 | `child_process.spawn` (807, started in a new process group); `hue-init` (762); `process.kill` (844, ends the process group); `fs` (771, 822); `setTimeout` (843-846); output handed to the page through `send` (817-830) |
+| Open a terminal session | `hueShellEnv` 852-928; session registry 931-979; process tree and resource statistics 981-1100 | 246 | `hue-init` (855, 927); `fs` (886-926, writes the help files); `/proc` (990-1031); `process.kill` (1060); the page event `send` (93-96). It is started in `src/main/index.ts:218-249`, by node-pty (244) |
+| Remove an image | `hue:rm-image` 1567-1575 | 9 | the image table; `rm -rf` through `shell` (1573) |
+| Reclaim layers that are no longer used | `hueGc` 1338-1360 | 23 | the image table (1342-1344); `dirSize`; `rm -rf` through `shell` (1353); progress lines through `prog` |
+| Export an archive | `hueExport` 299-331 | 33 | the system's `tar` (313, 323) |
+| File transfer service between a computer and the device | 171-275 | 105 | `http.createServer` (215), listening on all network interfaces (252); `os.networkInterfaces` (178); `fs` streams |
+| Settings and test for registry addresses | 277-298 | 22 | `fs`; the global `fetch` (291); `registryBase` (286-288; `src/main/hue-pull-check.ts:66`) |
+| Choose a file | `huePickTar`, `huePickFile` 1417-1436 | 20 | Electron's `dialog.showOpenDialog` (1426) |
+| Extract `hue-init` | 1438-1478 (`extractSignedBinaries` 1442-1478) | 41 | `__dirname` (1444); `fs` (1470-1471); md5 from `crypto` (1465) |
+| Initialisation and IPC channels | `hueInit` 1480-1598 | 119 | Electron's `ipcMain.handle` (1518-1597, 27 channels); `require('node-pty')` (1492); `execSync` (1504-1505, migrates the old location); `orphanSweep` (1512) |
+
+In total: about 650 lines are directly concerned with the four operations of section 4.2 of the continuous integration flow (pull, download, import, unpack, run, remove, reclaim, metadata); about 600 lines serve only PolarisTerm's own interface (build, terminal sessions, export, transfer service, registry address settings, choosing files); about 160 lines are host duties (extracting `hue-init`, initialisation and IPC channels); the rest is the file header, imports and helper functions.
+
+Electron's interfaces appear in only four places: `webContents.send`, which sends events to the page (93-96); the IPC channels of `ipcMain.handle` (1518-1597); the file chooser dialog `dialog.showOpenDialog` (1426); and `__dirname`, used to find files in the application package (702, 1444). In addition `src/main/index.ts` uses `app.getPath('userData')` to decide where things are stored (1577) and node-pty to start terminal sessions (244). The functions that pull, import, unpack, reclaim and remove do not call Electron's interfaces; they report progress only through `prog` and `send` (98-100, 93-96).
+
+The Node standard library and global functions used: `fs`, `path`, `crypto` (`randomBytes` 107, 957; `createHash` 366, 428, 610, 1162, 1465), `child_process` (`spawn` 83, 807, 1206; `execSync` 1505), `http` (215), `os` (178, 409), the global `fetch`, `process.kill` (632, 844, 1060, 1104-1105), `process.platform` (72-73, 763), `process.env` (788, 870, 1197).
+
+Unpacking, copying, deletion and changing permissions are not implemented in Node. The `shell` function hands them to the system shell (`/system/bin/sh -c` on HarmonyOS, 71-92), which runs `tar`, `rm`, `cp`, `chmod`, `mkdir`, `ln`, `find`, `xargs`, `md5sum`, `head` and `ls`. Today's engine therefore depends on how these system commands behave on the device; that matters for option B (section 8.4).
+
+### 8.2 How it maps onto the interface contract
+
+The table shows how the four operations of section 4.2 of the continuous integration flow map onto the functions above, and how today's behaviour differs from the contract. The line numbers are those of 8.1 and refer to `polaristerm src/main/hue.ts`.
+
+| Operation of the contract | What does this work today | How today's behaviour differs from the contract |
+|---|---|---|
+| Deploy | the four sources: 333-382, 387-451, 456-469, 472-559, 560-623; unpacking 121-152; the image table 104-107 | There is no environment description: images are registered by name and tag in `meta/images.json`, and the id is a random string (105, 107, 545). Digest checks differ by source. The manifest fetched by tag from a registry has no digest to compare with; the manifest chosen from a manifest list, the config blob and the layer blobs are checked against their digests (508, 511, 523, 541). An entry of the general artifact repository is compared after the download only when it has a `sha256` (427-433). An archive downloaded from a URL is not checked (461-462). The digest of the image directory's contents is not computed, there are no deployment records, write permission on the image directory is not removed, and the metadata does not record the version of `hue-init` (33-44) |
+| Query | `hue:images` (1520-1526, with `hasSh`), `hue:env-check` (1529-1533), `hue:info` (1519) | It reads the metadata and checks whether a few paths exist; it does not check the SHA-256 of `hue-init`, does not compute the digest of the directory contents again, and its output is not the deployment record of the contract |
+| Run | `hueRun`, `hueRunGo` (750-850), `buildEnv` (689-736), the choice of the temporary directory (637-662) | The engine creates the job directory under `hue/tmp/<job id>` in the application data directory (769-771); in the contract the caller supplies it. Output goes to the page and to `hue.log` in the job directory (817-830); in the contract it is passed through to the caller and nothing is logged. The time limit is at most 30 minutes (843-846); the run operation of the contract sets no time limit. There is no result file and none of the contract's exit codes. When `hue-init` is missing the task does not run and the reason is given (762-768), which is close in meaning to exit code 6 of the contract |
+| Clean | `hueGc` (1338-1360), `hue:rm-image` (1567-1575), deletion of the job directory when the task ends (839-840), `hueKillJob` and `hue:rm-job` (1102-1110, 1578), the sweep for orphaned jobs at start-up (665-687) | Reclaiming deletes only directories and blobs that no image refers to; temporary files are not removed by age. The result is only progress lines; there is no structured output of what was removed and what was not. There is no "in use" lock; today the main process is the only writer |
+
+Item 8 of section 8 of the continuous integration flow says that the digest handed to the download function is an empty string for the artifact repository and URL sources, so the download step fails. In the code of commit `ca81710` the download function compares only when a digest is given (361, 378), and neither of the two sources gives one (424, 462); the download therefore does not fail, it simply does not check anything at that step. An entry of the artifact repository that also has a `sha256` is compared after the download (427-433). This comes from reading the code and was not verified by running it.
+
+Functions that PolarisTerm's own interface uses and the contract does not have:
+
+| Function | Lines | Relation to the four operations |
+|---|---|---|
+| Build an image; make an image from the installed Python runtime | 1112-1336; 1362-1414 | `FROM` reads the directory of an existing image (1178-1185); `RUN` uses `hue-init` to run a command inside the directory being built (1206). It shares unpacking with deploy, but the result is a new, writable directory |
+| Terminal session; session registry, process tree and resource statistics | 852-1100 | It needs the image directory, the shell and the environment variables, all of which are in the deployment record. It is started by node-pty (`src/main/index.ts:244`), not through the run operation of the engine |
+| Export, file transfer service, registry address settings, choosing a file | 171-331, 1417-1436 | Not related to the four operations |
+| Job list, job log, end a job | 1102-1110, 1534, 1577-1579 | Ancillary functions of one-shot tasks; the run operation of the contract keeps no jobs |
+
+There are three ways to arrange these functions; which one is chosen has to be settled together with the form (item 6 of 8.9):
+
+1. They stay in the main process of PolarisTerm. Under options A and C the engine is in the main process anyway, so these functions stay as they are. Under option B the main process keeps implementing them in TypeScript and hands only the four operations to the engine program; the cost is that unpacking and the image directory are written in two places (build in the main process, deploy in the engine program), and an image that was built has to be handed to the engine program for registration before continuous integration can use it.
+2. They are handed to the engine program as well. The engine program gains subcommands for building, exporting and so on; the cost is roughly half again the work of option B (building and exporting, about 310 lines, are rewritten in the native language).
+3. Building stays in the main process, and the steps that touch the image directory go through the engine: the base image comes from the engine's deployment record, and the built image enters the engine's store through "import from a local archive". The cost is one more use of the import operation, to register a built image, and one more item in the contract.
+
+Under all three ways the terminal session stays in PolarisTerm: it takes the image directory, the shell and the environment variables from the output of the query operation, and the engine needs no additional function for it.
+
+### 8.3 Candidate layerings
+
+Options A, B and C below keep the numbering of section 5.2.4 of the continuous integration flow. They are not the same set as options A, B and C in the table at the start of section 8: option B of that table (a library) corresponds to C below, option C of that table (a stand-alone command-line program) corresponds to B below, and option A of that table (keep the status quo) is the case where neither A nor C below is done. The table at the start of section 8 was written on 2026-12-29, before there was a requirement that "the Runner uses the engine"; the comparison below is made with that requirement.
+
+All three options have to follow principle 4 of section 2.3 of the continuous integration flow (the contract does not depend on the form of the engine). So the engine is first divided into layers, and then each option says where it puts them. The compatible parts listed in section 5.5 stay unchanged under all three options.
+
+| Layer | What it does | Corresponding code today (`polaristerm src/main/hue.ts`) |
+|---|---|---|
+| Source layer | One way of fetching for each of the four sources; it outputs an archive or blobs whose digests have been checked | 333-382, 387-559, 560-623 |
+| Content layer | The store: `blobs/` holds archives by content, `roots/` holds unpacked directories by image digest; unpacking (including whiteouts); computing the digest of the directory contents; removing write permission | `applyLayer` (121-152), `ensureDirs` (61-63) |
+| Record layer | The deployment records (`deployments/<environment id>`) and how they relate to PolarisTerm's existing image table | the image table (104-107) |
+| Operation layer | Deploy, query, run, clean: inputs, outputs, exit codes, idempotence, locks | the part of `hueRunGo` before the start (762-807), `hueGc`, `hue:rm-image` |
+| Calling layer | The entry point for the Runner; the entry point for PolarisTerm's interface | the channels of `ipcMain.handle` (1518-1593) |
+| Host duties | Taking `hue-init` and the engine program, checking SHA-256, telling the Runner where they are; the interface | `extractSignedBinaries` (1438-1478), `hueInit` (1480-1598); `src/main/runner-host.ts` |
+
+| Layer | A: stays in the main process, with a local interface added | B: a stand-alone program | C: a library; the Runner calls through a local interface |
+|---|---|---|---|
+| Source layer, content layer, record layer, operation layer | PolarisTerm's main process (TypeScript) | the engine program in this repository (a native language) | the package in this repository (TypeScript), running in PolarisTerm's main process |
+| Entry point for the Runner | a local interface of the main process | the command line: one process per operation | a local interface of the main process |
+| Entry point for the interface | function calls inside the main process | the main process as a caller of the command line | function calls inside the main process |
+| Host duties | PolarisTerm | PolarisTerm (one more program in the package) | PolarisTerm |
+| Can the Runner use the engine without PolarisTerm? | no | yes | no |
+| How many writers can the store have at once? | one (the main process) | two or more (each engine process is one), so locks are needed | one |
+
+**A. The engine stays in the main process, which gains a local interface for the Runner**
+
+- What is done: the engine in the main process is changed according to the differences in 8.2 so that it implements the four operations; the main process gains an entry point for the Runner. There are three candidates for the transport of that entry point; none has been verified on a device for this purpose:
+  1. An HTTP interface on the loopback address. Precedent: the remote access service can listen on the loopback network interface only (`polaristerm docs/security.zh-CN.md:88`), and the main process runs the transfer service with `http.createServer` (`src/main/hue.ts:215-252`). Any local process can connect, so the caller has to be verified: the main process generates a one-time token, hands it to the Runner when starting it, and the Runner sends it with every request.
+  2. One end of a socket pair is handed to the Runner as a file descriptor when it is started. Precedent: the identity channel gives descriptor 3 to the Runner in exactly this way (`polaristerm src/main/runner-host.ts:1105-1113`; `docs/architecture.zh-CN.md:126`, `:129`; ohpcd-runner `docs/architecture.zh-CN.md:167`). Only that child process holds the socket, so no further verification is needed; the Runner needs one more argument and one more kind of channel, and the descriptor number cannot be 3 again.
+  3. A socket file in the store. Whether a socket file can be created in the application data directory on HarmonyOS, and whether the Runner can connect to it, was not verified.
+- Preconditions: the chief architect accepts the contract of section 4 of the continuous integration flow; the Runner side settles where it hooks in (section 5.2.2 of the continuous integration flow); the PolarisTerm side agrees to add an entry point to the main process and chooses the transport.
+- Risks: the entry point is unavailable while the main process is not running (the Runner is started by the main process, so in practice the two exist together); the main process holds the Runner's registration identity (`polaristerm docs/architecture.zh-CN.md:121`), and every added entry point widens what the main process exposes; the engine logic stays in PolarisTerm's repository, outside the test coverage of this repository; the Runner cannot use the engine without PolarisTerm.
+- Effect on the existing security measures: one more local entry point, whose verification has to be designed; the existing `ipcMain.handle` channels are unchanged.
+
+**B. The engine becomes a stand-alone program that both PolarisTerm and the Runner call**
+
+- What is done: this repository implements a program with subcommands (deploy, query, run, clean) that is built and signed like `hue-init` and taken by "version + SHA-256" (REQ-10 and REQ-14 of the requirements document). PolarisTerm and the Runner both start it as a child process and read its standard output. Starting a native program from the main process is existing practice on this platform: the main process starts `hue-init` (`polaristerm src/main/hue.ts:807`) and the embedded Runner (`src/main/runner-host.ts:703`, `:1105-1113`). "An application cannot start a Node.js program as a child process" (`docs/known-limitations.zh-CN.md:63`) restricts Node programs, not native executables. There are two precedents for where the program sits in the package: the embedded Runner sits under `libs/arm64-v8a/` and is declared in the module manifest (`tools/embed-runner.js:16-18`, `:235-238`); `hue-init` sits in the resource directory and is copied to the user's home directory when the application starts, before it is run (`src/main/hue.ts:1438-1478`).
+- Preconditions: section 8.1 of the requirements document settles on "move it in and make it a stand-alone engine program"; the implementation language is settled (8.4); building, signing and releasing are arranged (sections 8.3, 8.11 and 8.12 of the requirements document); the Runner side settles where it hooks in; the PolarisTerm side agrees to replace the implementation in its main process with a caller and settles how its interface functions are arranged (8.2).
+- Risks: the largest amount of work; several behaviours of the native implementation are unverified on this platform (8.4); the old and the new implementation coexist while PolarisTerm replaces the one in its main process; two callers write to the store at once, so locks have to be implemented; the release process and the take-on record gain one more artifact, and the package grows.
+- Effect on the existing security measures: the engine runs with the permissions of the user who started it, as today; the program carries a code signature, so callers can check its SHA-256; when the Runner starts it directly, the main process is not involved.
+
+**C. The core of the engine becomes a library that PolarisTerm references; the Runner still calls through a local interface**
+
+- What is done: the source layer up to the operation layer become a TypeScript package in this repository; PolarisTerm's main process references the package, and `hue.ts` keeps only the interface adapter and the entry point for the Runner; the Runner calls it the same way as under A.
+- Preconditions: section 8.1 of the requirements document settles on "move it in and make it a library", or, although that is not settled, the chief architect agrees to extract the core this way first; the PolarisTerm side settles how it references the package (today the two repositories pass only binary files by "version + SHA-256", `polaristerm deps/hue.json:8-26`; there is no precedent for passing a source package or referencing it through a package manager); the continuous integration of this repository has to gain a Node build and tests.
+- Risks: the same entry point and verification questions as A; the Runner cannot use the engine without PolarisTerm; behaviour may change during the split, and `hue.ts` has no unit tests today, so a baseline has to be recorded first; the version of the package has to correspond to the version of PolarisTerm.
+- Effect on the existing security measures: the same as A.
+
+### 8.4 Implementation language for option B
+
+Only option B needs an implementation language. `hue-init` is unchanged under all three options (apart from the `--version` suggested in section 4.3 of the continuous integration flow), so an engine written in Go means that the repository holds `hue-init` in C and the engine in Go.
+
+| Matter | C | Go |
+|---|---|---|
+| Existing precedent | `hue-init` is cross-compiled with the OpenHarmony SDK that comes with DevEco Studio, with musl as the C library (`scripts/build.sh:64-106`, `:200`, `:275`); the artifact is 27,072 bytes and depends only on `libc.so` (section 2.8; `polaristerm deps/hue.json:14`) | ohpcd-runner uses only Go's standard library (ohpcd-runner `scripts/build.sh:2`; `docs/architecture.zh-CN.md:11`) and is built with `GOOS=linux GOARCH=arm64 -tags ohos` and `CGO_ENABLED=0` (`scripts/build.sh:22`, `:54`; `docs/architecture.zh-CN.md:222`); the program in the package is 9,502,880 bytes (`polaristerm deps/runner.json:12`) |
+| Signing | the `--sign` option of the build script, using DevEco Studio's `binary-sign-tool`; no permission file is passed (`docs/build.md:66`) | `scripts/sign-ohos.sh` uses the same tool and also writes a permission section that declares the network permission (ohpcd-runner `scripts/sign-ohos.sh:2`, `:18`; `scripts/ohos-perm.json:1-5`) |
+| Behaviour checked on this platform | PolarisTerm uses `hue-init` on devices, and its code comments record results measured on a device (`polaristerm src/main/hue.ts:28-29`, `:739-741`); the records of this repository contain no result of running the tracing part on the target platform (`docs/ci-gap.md`, section 2, G-10) | The Runner has been checked on a HarmonyOS computer for registration, taking jobs, checking out a source archive through the GitHub API, compiling and running a C++ program, and reporting step status and logs (ohpcd-runner `docs/architecture.zh-CN.md:252`). Checking out a source archive is exactly a download over HTTPS on the device followed by unpacking with `archive/tar` and `compress/gzip` and writing directories (`internal/executor/ciactions_archive.go:8-9`, `:77`) |
+| What the engine needs and the language provides | only the C library. HTTP, TLS, JSON, SHA-256 and reading tar archives all have to be written or taken from third-party code; this repository has none of it today | the standard library has all of it: `net/http`, `crypto/tls`, `crypto/sha256`, `encoding/json`, `archive/tar`, `compress/gzip`, `os/exec`. The non-test code of the Runner already uses the HTTP, TLS and SHA-256 parts (`pkg/protocol/client.go:10-11`, `:19`; `internal/task/fetch.go:9`, `:14`) |
+| Build and continuous integration | the same as `hue-init`: it needs the DevEco Studio SDK, so the continuous integration of this repository cannot compile it (`.github/workflows/ci.yml:17-19`); on the host only syntax checks and unit tests are possible | cross-compiling does not need DevEco Studio; only signing does. Whether Go 1.27 (ohpcd-runner `go.mod:3`) is available on the hosted runner was not checked |
+| Size of the artifact | the same order as `hue-init`, unless a TLS library is brought in | the same order as the Runner (about 10 MB) |
+
+What has not been verified, by language (item 14 of section 8 of the continuous integration flow is the first Go item):
+
+Shared by both languages:
+
+1. Unpacking image layers. Today the system's `tar` does it (`polaristerm src/main/hue.ts:128`). Image layers have to keep permission bits, symbolic links and hard links, and whiteouts have to be handled. The Runner's unpacking normalises permissions to 0644 or 0755 and rejects hard links and device files (ohpcd-runner `internal/executor/ciactions_archive.go:38`), so it cannot be copied as it is. Whether unpacking written for the engine produces the same result as `tar` on this platform has not been verified.
+2. Removing write permission. The image directory is under the application data directory; whether the file system there responds as expected to removing write permission has not been verified. This does not depend on the language; all three options need it.
+3. Device files. Device files in an image would be created with the application's permissions; how the current unpacking through `tar` treats them was not checked.
+
+For C:
+
+4. An HTTP library and a TLS library available on the target platform (section 10, item 9). One way to need less: the engine program does not use the network, the callers download and check digests, and the engine handles local archives only. The cost is that the registry, artifact repository and URL sources of the contract then have to be implemented by PolarisTerm and by the Runner separately, or the contract keeps only the local archive source.
+5. Where the JSON and SHA-256 implementations come from; building and signing on musl gain one more artifact.
+
+For Go:
+
+6. Unpacking image layers with `archive/tar` while keeping permission bits and links (item 14 of section 8 of the continuous integration flow).
+7. From where a program with a permission section can be started. The Runner is started from `libs/` in the package, `hue-init` from the user's home directory; neither has a precedent in the other's situation.
+8. Root certificates. The Runner has a self-check that reports where the root certificates come from (ohpcd-runner `docs/deployment.zh-CN.md:276-283`); whether the engine reads the same root certificates when it contacts an image registry was not checked.
+9. Process groups, ending a process group, waiting for `hue-init` to exit and taking its exit code. The Runner's practice can be used as a reference (ohpcd-runner `internal/isolation/workspace.go:281-285`); it has not been verified in the engine.
+10. Every operation starts a Go program; how long that takes on a device has not been measured.
+
+### 8.5 Effort for each option
+
+Sizes: **small**, one repository, at most about 300 lines changed, no new module; **medium**, one repository, one or two new modules, or about 300 to 1,500 lines changed; **large**, a new program or a rewrite of the existing implementation (more than about 1,500 lines), or a change to the build, signing or release process, or a change to the core path of more than two repositories. The estimates rest on the line counts of the existing code, the number of new modules and the size of similar modules; they are not measurements.
+
+**Option A**
+
+| Step | Repository | What is done | Size | Basis |
+|---|---|---|---|---|
+| A-1 | PolarisTerm | split `hue.ts`: separate the interface events from the engine functions without changing behaviour | medium | calls to `prog` and `send` are scattered through about 650 lines of engine functions (`polaristerm src/main/hue.ts:93-100`); there are no unit tests to use as a baseline, so they have to be written first |
+| A-2 | PolarisTerm | change the engine to the contract: validating the environment description, mandatory digests, the digest of the directory contents, removing write permission, deployment records, exit codes and JSON output, the lock of the run operation | large | about five new modules, estimated at 800 to 1,200 lines; of what the contract requires, only the digest checks when pulling and the unpacking exist today |
+| A-3 | PolarisTerm | the local interface for the Runner: transport, verification of the caller, routing of the four operations | medium to large | one or two new modules, estimated at 300 to 600 lines; the identity channel can serve as a reference (`polaristerm src/main/runner-channel.ts`, 126 lines) |
+| A-4 | PolarisTerm | when starting the Runner, hand it the way to call the engine and the location and SHA-256 of `hue-init` | small | a change to the start-up arguments (`polaristerm src/main/runner-host.ts:341-342`, `:1105-1113`) |
+| A-5 | Runner | the caller of the local interface: deploy, query | medium | one new package, estimated at 300 to 500 lines; on the Runner side the identity channel is `internal/identchan/` (7 files, about 1,300 lines including tests) |
+| A-6 | this repository | test vectors for the digest of the directory contents and conformance cases for the four operations (items 2 and 3 of 8.7) | medium | new test data and scripts |
+| A-7 | this repository | `hue-init --version` | small | one change in `runtime/hue_init.c`, with the documents updated |
+
+**Option B**
+
+| Step | Repository | What is done | Size | Basis |
+|---|---|---|---|---|
+| B-1 | this repository | the engine program: source layer, content layer, record layer, operation layer, command line | large | estimated at 2,000 to 3,000 lines in Go and more than 4,000 lines in C (8.4); the corresponding TypeScript implementation today is about 650 lines, but unpacking, downloading, JSON and digests all rely on system commands and the standard library |
+| B-2 | this repository | one more artifact in the build, signing and release process; compiling and testing the engine in continuous integration | medium | `scripts/build.sh`, `docs/release.md` and `.github/workflows/ci.yml` all change |
+| B-3 | PolarisTerm | one more program embedded in the package; one more entry in the take-on record and the take-on script | medium | `deps/hue.json`, `tools/stage-hue.ps1`; the embedding follows the practice for the embedded Runner or for `hue-init` |
+| B-4 | PolarisTerm | the main process calls the engine program for the four operations; the interface is unchanged | large | the corresponding about 650 lines of `hue.ts` become a caller; building, exporting and the other functions are arranged as in 8.2 |
+| B-5 | Runner | check the SHA-256 of the engine program, start it for each operation, parse the output | medium | one new package, estimated at 200 to 400 lines; each operation is one process, so no standing connection is needed |
+| B-6 | this repository | conformance cases | medium | the same as A-6 |
+
+**Option C**
+
+| Step | Repository | What is done | Size | Basis |
+|---|---|---|---|---|
+| C-1 | this repository | the TypeScript package: source layer up to operation layer, and the changes to the contract | large | the same work as A-1 and A-2, done in this repository; this repository gains a Node build and tests |
+| C-2 | this repository | how the package is packed and taken on | medium | no precedent (the preconditions of C in 8.3) |
+| C-3 | PolarisTerm | reference the package; `hue.ts` keeps only the interface adapter | large | the same split as A-1, plus the change to how the package is referenced |
+| C-4 | PolarisTerm | the local interface for the Runner | medium to large | the same as A-3 |
+| C-5 | Runner | the caller of the local interface | medium | the same as A-5 |
+
+**Summary**
+
+| Option | This repository | PolarisTerm | Runner | Steps that have to be finished before the continuous integration flow can run |
+|---|---|---|---|---|
+| A | medium | large | medium | A-1 to A-5 |
+| B | large | medium to large | medium | B-1, B-2, B-3, B-5; B-4 can wait until the flow runs |
+| C | large | large | medium | C-1 to C-5 |
+
+For all three options the work on the Runner side counts only the part that calls the engine. Where the Runner hooks into the execution path is not settled yet (section 5.2.2 of the continuous integration flow), and that work is not in the table.
+
+Under option B, B-4 can wait only on this condition: before the flow runs, PolarisTerm merely puts the engine program into the package and hands it to the Runner (B-3), while its own interface keeps using the old implementation in the main process. How the two implementations stay out of each other's way while they coexist (separate stores, or the new engine leaves directories alone that are not its own) has to be settled in the design of B.
+
+### 8.6 Migration steps and their order
+
+**What has to be done first whichever option is chosen in the end.** Finalising the contract; the algorithm and test vectors for the digest of the directory contents; conformance cases for the four operations; the format of the deployment record; the division of the store into directories; `hue-init --version`. These are items 1 to 5 of 8.7.
+
+**Doing A first to get the flow running and doing B later is feasible.** Both implement the same contract. The Runner's place in the execution path does not depend on the form: deploy before the first step of the job, start each step directly through `hue-init`, and let the Runner delete the task directory when the job ends. PolarisTerm's interface is unchanged. What is replaced when moving from A to B is A-2 (the TypeScript implementation of what the contract adds), A-3 (the local interface) and A-5 (the Runner's caller of the interface). What is kept is the contract, the test cases, the record format, where the Runner hooks in, and the way PolarisTerm hands the engine and `hue-init` to the Runner (what it hands over changes from "the address of the entry point and a token" to "the path and SHA-256 of the program", a similar shape).
+
+**Where earlier work would be wasted, and how to avoid it while doing A:**
+
+| What would be wasted | How to avoid it while doing A |
+|---|---|
+| If the deployment records and the store are designed in the main process's own manner (for example merged into `meta/images.json` and registered by tag), the engine program of B cannot use them, and the state already on devices has to be migrated | From the start A writes `deployments/<environment id>` and names image directories by image digest, as the contract lays out |
+| If the digest of the directory contents uses behaviour specific to JavaScript (the sort order, the format of the permission bits), the implementation in B computes different values, and after the upgrade existing deployments fail the check | the algorithm is fixed in this repository by test vectors, and both implementations have to pass the same vectors |
+| If the run operation of A is implemented in the main process and used by the Runner, the output forwarding, the process group and the result file all have to be rewritten when moving to B | the Runner starts `hue-init` directly, as section 3.5 of the continuous integration flow suggests, and the run operation is not put on the mandatory path of A |
+| If PolarisTerm's interface under A keeps bypassing the four operations and changing the store directly, then under B the interface also has to go through the engine program, or the same store has two writers | under A the interface also performs import, removal and reclaiming through the four operations, only without going through the local interface |
+| Building looks up the image table by tag and gets a directory with a random id (`polaristerm src/main/hue.ts:1178-1185`); the engine program of B has no such table | use the third way of 8.2, where building takes its base image from a deployment record; or keep the image table under B as the index of the interface |
+
+**Doing C first and B afterwards does not pay.** The TypeScript core of C has to be replaced wholesale by the native language under B; only the tests written during the split and the contract documents survive. If B is a possible final choice, C is not a path towards B.
+
+Comparison of the three routes (which one to take is item 3 of 8.9):
+
+| Route | Order | When the continuous integration flow can run | Risk of waste |
+|---|---|---|---|
+| 1: A first, then B as decided | now: the items of 8.7; then A; if section 8.1 of the requirements document settles on B, then B | once A is finished | with the constraints of the table above, only A-2, A-3 and A-5 are replaced when B is done |
+| 2: B directly | now: the items of 8.7 and the verification of 8.4; then B | once the deploy and query operations of B work and the Runner's caller is finished | the engine implementation is not wasted; but the flow starts latest, because it waits for the decision on the form and for the verification of the language |
+| 3: C first | suitable only when the decision in section 8.1 of the requirements document leans towards a library | once C is finished | if B is done afterwards, the core of C-1 is replaced wholesale |
+
+### 8.7 What can start now
+
+None of the following waits for the decision in section 8.1 of the requirements document. Items N-1 to N-5 of section 3.1 of the [current state, gap list and development plan](ci-gap.md) are not repeated here.
+
+| No. | What is done | Where | Preconditions | Size |
+|---|---|---|---|---|
+| 1 | finalise the contract: the fields of the environment description, the inputs, outputs and exit codes of the four operations, the division of the store (sections 4.1 and 4.2 of the continuous integration flow) | `docs/ci-flow.*.md` | a review within this product line | small |
+| 2 | the algorithm for the digest of the directory contents: state that entries are sorted by byte order, the format of the permission bits and how symbolic links are written, and give a set of test vectors (a set of files and the expected digest) | test data in this repository; the reference implementation can be a Python script, in the same environment as the scan script | reviewed by the party that implements the algorithm (section 4.4 of the continuous integration flow) | medium |
+| 3 | conformance cases for the four operations: for each operation the inputs, the expected exit code and the fields the output must contain, written as data files; any implementation can run them through a small driver (one driver for the interface of option A and one for the command line of option B) | `tests/` | item 1 | medium |
+| 4 | `hue-init --version`: print the version of the runtime and the version of the interface, exit with 0 (section 4.3 of the continuous integration flow) | `runtime/hue_init.c`; section 2.4; A-05 of the requirements document | it goes through the change process of the runtime (REQ-16: update the documents, tell PolarisTerm in advance); first check that it does not conflict with the changes of the fix plan | small |
+| 5 | the format of the deployment record (`hue.deployment/1`) and a table matching its fields to those of PolarisTerm's existing image table | a document in this repository | none | small |
+| 6 | verification of items 1 to 3 and items 6 and 7 of 8.4: unpack an image layer with own code, remove write permission, find from where a program with a permission section can be started | experiments on a device; no program in the repository is changed | a HarmonyOS computer and signing material (sections 8.11 and 8.12 of the requirements document); or they join the arrangement of device testing in this product line | medium |
+
+Items 2 and 3 are the main part of what keeps its value when A is done first and B later: they fix in this repository, independently of the implementation language, what an implementation has to compute and has to answer.
+
+### 8.8 Risks and unverified matters
+
+Risks:
+
+1. **There is no behavioural baseline.** The engine functions of `hue.ts` have no unit tests (8.1); when they are split, changed or rewritten, changes in behaviour can only be found by checks on a device.
+2. **Several writers on one store.** Under option B several jobs of the Runner and PolarisTerm may use the store at the same time, so locks have to be implemented. Under options A and C the main process is the only writer, but while a `hue-init` process started directly by the Runner is reading the image directory, the clean operation may delete an image or an archive that is in use (section 4.2.4 of the continuous integration flow already points this out).
+3. **Today's behaviour differs from the contract in many places** (8.2). Once digests are mandatory, the present pulling by tag, pulling from the artifact repository without a digest and downloading from a URL are all unusable on the path of the contract; the interface either keeps its old paths for them or changes them to require digests.
+4. **Coexistence and upgrades.** When A is done first and B later, deployment records already on devices have to remain usable by the engine program of B; under option B the old and the new implementation have to stay out of each other's way while they coexist (8.5).
+5. **The versions of three repositories have to fit together.** The Runner's caller, the way PolarisTerm hands over the engine and the version of the engine have to correspond; taking artifacts by "version + SHA-256" detects a mismatch, but upgrading any one of the three alone stops the flow until the other two catch up.
+6. **Limits of the platform are unverified** (8.4). "Removing write permission" does not depend on the language or the form; if it does not hold, the goal of reproducibility lacks one of its checks.
+
+Unverified matters:
+
+1. Only code and documents were read; nothing was built and nothing was run on a device. Line numbers refer to PolarisTerm `ca81710` and ohpcd-runner `e08e537`; while they were being checked the commit of PolarisTerm moved from `055a73d` to `ca81710`, and this document follows the latter.
+2. The effort figures are estimates from line counts and module counts, not measurements.
+3. Whether the three transports of option A are feasible for this purpose. An HTTP service on the loopback address and a socket pair each have a precedent, but for other purposes; a socket file has none.
+4. The items listed in 8.4.
+5. Under option C, how PolarisTerm references a TypeScript package; whether Node and Go 1.27 are available on the hosted runner.
+6. When the engine program needs the network, how the permission section has to be written at signing time so that it does not exceed the permissions the host application package has applied for (ohpcd-runner `scripts/sign-ohos.sh:18`); which permissions the module manifest of PolarisTerm has applied for was not checked.
+7. Whether devices can reach image registries and the general artifact repository (already listed in section 8 of the continuous integration flow).
+
+### 8.9 What has to be decided
+
+This document only provides a comparison for section 8.1 of the requirements document (section 9.4 is its counterpart in this document) and does not change that item. The matters related to it that need a decision:
+
+| No. | What has to be decided | Who decides | The input in this document |
+|---|---|---|---|
+| 1 | whether the engine logic moves into this repository and in what form (section 8.1 of the requirements document, pending decision D1) | the owner; the chief architect advises on the layering | the comparison in 8.3, the effort in 8.5 |
+| 2 | if B is chosen: the implementation language; whether the engine program does only the four operations or also building and exporting; where the program sits in the package | led by the chief architect, settled before this product line implements | 8.4; the three ways of 8.2; the two precedents under B in 8.3 |
+| 3 | whether to do A first to get the flow running and B later, or to do B directly; whether C is done at all | the owner (cost and direction), the project manager (scheduling) | the three routes and what keeps its value, in 8.6 |
+| 4 | under option A or C, the transport of the local interface and the verification of the caller | settled together by the PolarisTerm line and the Runner line; this product line provides the contract | the three candidates under A in 8.3 |
+| 5 | under option C, how the package is handed to PolarisTerm to reference | the PolarisTerm line | the preconditions of C in 8.3 |
+| 6 | how the interface functions of PolarisTerm, such as building and exporting, are arranged | settled together with item 1; implemented by the PolarisTerm line | the three ways of 8.2 |
+| 7 | whether items 2 to 6 of 8.7 are done, by whom and when | the project manager | 8.7 |
+
 ## 9. Matters for the owner or the chief architect to decide
 
 ### 9.1 Whether HUE is to be a security boundary
