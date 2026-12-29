@@ -1,0 +1,467 @@
+# Test plan
+
+[English](testing.md) | [简体中文](testing.zh-CN.md)
+
+This document takes stock of the tests ohpcd-hue has, states where each kind of check can be done and whether it can be done now, lists test cases derived from the code and the documents, and suggests test tooling and continuous integration checks. The subject is commit `5b07126` of version 0.1.0 (the `VERSION` file). The sources are `runtime/hue_init.c`, `runtime/hue_shim.c`, `scripts/build.sh`, `scripts/scan_before_commit.py`, `scripts/scan_before_commit_test.py`, `.github/workflows/ci.yml` and the three documents under `docs/`; paths are relative to the repository root, and "file:line" refers to the line numbers in that commit. Where PolarisTerm is involved, the sources are its `src/main/hue.ts` and `docs/known-limitations.zh-CN.md`.
+
+Only verified content is written down: results from running commands on the local machine come with the command and the exit code (section 1.3 and section 4.1); the expected results of the pure-function cases were obtained on the local machine by running the functions from the source file with a temporary fixture (section 3.1); every other conclusion derived from the code is marked "derived from the code"; what was not verified is stated in the expected result and collected in section 8. This document does not give attack steps that can be used directly: for inputs that reach outside the intended directory it only states the output of the translation function and whether it agrees with the documents.
+
+## 1. Current state of testing
+
+### 1.1 Tests the repository has
+
+- The pre-commit scan script comes with 13 tests (`scripts/scan_before_commit_test.py`, 13 `test_` methods), which check what the scan script reports in a temporary git repository. They test the scan script itself, not the runtime.
+- `scripts/build.sh --check` checks the build outputs: architecture, type, shared libraries needed, exported dynamic symbols and the symbol table (`scripts/build.sh:125–188`). It runs only on a computer with DevEco Studio, and only after the outputs exist.
+- Continuous integration (`.github/workflows/ci.yml:20–22`) runs three commands: `bash -n scripts/build.sh`, `bash scripts/build.sh --help` and `python scripts/scan_before_commit.py --all`.
+
+### 1.2 Tests the repository does not have
+
+- `runtime/hue_init.c` has no tests at all: the path translation rules, exit codes, signal handling and child-process tracing have never been checked automatically; they are only described in `docs/how-it-works.md`.
+- `runtime/hue_shim.c` has no tests at all.
+- Continuous integration does not compile (the comment at `.github/workflows/ci.yml:17–19` gives the reason: the hosted runner has no DevEco Studio), so neither source file under `runtime/` is even syntax-checked in continuous integration.
+- The 13 tests of the scan script are not run in continuous integration (`.github/workflows/ci.yml:20–22` has no such step).
+- Continuous integration runs `scripts/build.sh` only with `--help`; the paths that end with exit code 2, 4 or 5 are not checked.
+- There is no tool that checks that the Chinese and English documents under `docs/` come in pairs and have the same sections.
+
+### 1.3 Results of running the repository's own commands on the local machine
+
+The local machine is an x86_64 PC with Ubuntu 26.04.1, Python 3.14.4, gcc 15.2.0 and glibc 2.43; it has no clang, no aarch64 cross toolchain, no qemu-user and no DevEco Studio. On 2026-12-29 the following five commands were run in the repository root (commit `5b07126`, with no tracked file changed):
+
+| Command | Exit code | Output |
+|---|---|---|
+| `bash -n scripts/build.sh` | 0 | No output |
+| `bash scripts/build.sh --help` | 0 | Three lines of usage on standard output (`scripts/build.sh:39–45`) |
+| `bash scripts/build.sh --check` | 4 | On standard error: `错误：找不到 DevEco Studio；用环境变量 DEVECO_HOME 指到它的安装目录` (`scripts/build.sh:76`); no `dist/` directory was created |
+| `python3 scripts/scan_before_commit.py --all` | 0 | `扫描范围：全部被跟踪的文件，共 30 个` and `命中 0 处`. It also lists three kinds of information that do not count as hits: 10 "examples in test files", all in `scripts/scan_before_commit_test.py`; 5 "other addresses" in 2 files; 8 "email addresses" in 5 files |
+| `python3 scripts/scan_before_commit_test.py` | 0 | `Ran 13 tests in 1.440s`, `OK` |
+
+Running `python3 scripts/scan_before_commit_test.py` creates the byte-code cache directory `__pycache__/` under `scripts/` (excluded by `.gitignore:20`); it was removed afterwards, and no tracked file in the working tree changed.
+
+To check the cases in section 3.12 and section 3.13, the following commands were run as well. They are other uses of the same three script commands, download nothing, and were run in a separate working tree of the same commit:
+
+| Command | Exit code | Output |
+|---|---|---|
+| `bash scripts/build.sh -h` | 0 | Same as `--help` (`scripts/build.sh:60`) |
+| `bash scripts/build.sh --no-such-option` | 2 | Usage on standard error, then the last line `错误：未知参数：--no-such-option` (`scripts/build.sh:61`) |
+| `bash scripts/build.sh --check --sign` | 2 | Usage and `错误：只接受一个参数` (`scripts/build.sh:54`); the script stops here: it does not look for DevEco Studio and signs nothing |
+| `bash scripts/build.sh` | 4 | The same line as for `--check` (`scripts/build.sh:76`); no `dist/` directory was created |
+| `python3 scripts/scan_before_commit.py` (nothing staged) | 0 | `暂存区里没有要提交的文件` (`scripts/scan_before_commit.py:368–371`) |
+
+`bash scripts/build.sh --sign` was not run.
+
+### 1.4 Baseline of the pre-commit scan
+
+`python3 scripts/scan_before_commit.py --all` reports 0 hits across all 30 tracked files, so the hits that existed in the repository are 0 and the baseline list is empty.
+
+## 2. Verifiability matrix
+
+Four environments:
+
+- Local machine: the computer from section 1.3. It has no OpenHarmony SDK.
+- Local machine with a cross toolchain: the local machine plus an aarch64 cross toolchain (a compiler targeting glibc or musl) and the user-mode emulator qemu-user. The local machine has neither now; installing them requires the decision on whether downloads are allowed (section 7.2).
+- Build machine: DevEco Studio with the OpenHarmony SDK, Bash and `sha256sum`, with Git Bash on Windows (`docs/build.md:9–14`). Which computer takes this role has not been decided (section 7.1).
+- Device: an aarch64 computer running HarmonyOS, with a signed `hue-init` (`docs/build.md:62–66`) and an image root directory laid out as the image specification requires, with at least `bin/sh` (`docs/image-spec.md:17–45`). Helper programs written for the tests must be signed with the user certificate (`docs/image-spec.md:105–113`).
+
+| Check | What it needs | Local machine | Local machine with a cross toolchain | Build machine | Device |
+|---|---|---|---|---|---|
+| Syntax, usage and exit codes 2 and 4 of `scripts/build.sh` | Bash | Yes, done (section 1.3) | Yes | Yes | Not applicable |
+| Pre-commit scan (`--all` and the index) | Python 3 and git | Yes, done (section 1.3, section 3.13) | Yes | Yes; Python under Git Bash, not verified | Not applicable |
+| The 13 tests of the scan script | Python 3 and git | Yes, done | Yes | Yes, not verified | Not applicable |
+| Syntax check of `runtime/hue_shim.c` | gcc | Yes, done (section 4) | Yes, or a compiler targeting aarch64 | Yes, compiled as part of the build | Not applicable |
+| Syntax check of `runtime/hue_init.c` | aarch64 headers | No: the x86_64 headers have no `struct user_pt_regs` (section 4.1) | Yes once the toolchain is installed; whether it passes is not verified | Yes, compiled as part of the build | Not applicable |
+| Building the real outputs `dist/hue-init` and `dist/libhueshim.so` | DevEco Studio | No: no SDK | No: `scripts/build.sh` accepts only the SDK inside DevEco Studio (`scripts/build.sh:67–76`) | Yes | Not applicable |
+| `scripts/build.sh --check` on the outputs | `llvm-readelf` and `llvm-nm` from DevEco Studio, and the outputs | No: no outputs and neither tool | Cannot be run as is: the script first looks for DevEco Studio and ends with exit code 4 when it is missing (`scripts/build.sh:76`) | Yes | Not applicable |
+| `scripts/build.sh --sign` with a self-signature | The signing tool that comes with DevEco Studio | No | No | Yes | Not applicable |
+| `scripts/build.sh --sign` with a certificate | The signing tool, the certificate chain file, the keystore file and the key alias (`docs/build.md:86–92`) | No | No | Yes, with the signing material as well (section 7.3) | Not applicable |
+| Function logic of `translate_path` and `reverse_translate` | gcc | Yes, with the temporary fixture (sections 3.3–3.6); proper unit tests need a change to the program first (section 5.1) | Same | Not applicable | Not applicable |
+| Start-up, exit codes, signals, child processes, scratch area and logging of `hue-init` | An aarch64 `hue-init`; a runtime environment that allows ptrace | No: no aarch64 `hue-init` | Perhaps: whether qemu-user supports the ptrace features `hue-init` uses is not verified | No: the build machine does not run aarch64 programs | Yes: needs a signed `hue-init` and an image |
+| Effect of path translation in real programs | The tools of an image | No | No: no tools from an image | No | Yes |
+| Integration with PolarisTerm | A device with PolarisTerm installed | No | No | No | Yes |
+| Behaviour of the shim (the 26 functions after `LD_PRELOAD`) | A program that can load the shim | Not done; it can be done on glibc with `LD_PRELOAD`, but the results do not carry over to musl (section 4.3) | Same | Not applicable | Not done: PolarisTerm does not load the shim when it runs a task (`src/main/hue.ts:756–761`, `docs/known-limitations.zh-CN.md:54`) |
+
+## 3. Test cases
+
+### 3.1 Conventions
+
+Every case has seven items: an ID, preconditions, steps, expected result, basis, where it runs, and whether it can run now.
+
+Some terms used in the preconditions:
+
+- Local machine: the computer from section 1.3.
+- Fixture: on the local machine, lines 94–114 (configuration), lines 155–245 (`translate_path`) and lines 290–308 (`reverse_translate`) of `runtime/hue_init.c` are taken out unchanged and given a `main` function that reads the environment variables, calls the function and prints the return value and the output; the result is compiled with gcc and run. The fixture is not in the repository. For the cases whose location is "local machine (fixture)", the expected results were obtained this way. The fixture only shows what the function outputs for an input; it does not involve system calls, registers or the scratch area.
+- Device: the device from section 2. The environment variables `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP` and `HUE_HOME_REAL` are set the way PolarisTerm sets them (`src/main/hue.ts:762–765`). Below, `$IMAGE`, `$JOB_HOME`, `$JOB_TMP` and `$HOME_REAL` stand for the values of these four variables; "all four set" means they are all set this way, "none of the four set" means none of them is set.
+- Helper program: a small program written for the tests, compiled with the SDK and signed, which issues specified system calls. There is no such program now.
+
+The column "Can run now": where it says "Yes", the expected result has been checked on the local machine; otherwise it says what is missing. The cases whose location is "local machine (fixture)" verify the output of the functions; the part that rewrites the arguments of system calls (section 3.7 and section 3.10) still has to wait for a device.
+
+### 3.2 Start-up and exit codes
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| X-01 | Device | Run `hue-init` without a command | It prints `Usage: hue-init <command> [args...]` on standard error and exits with code 1 | `runtime/hue_init.c:387–390` | Device | No: needs a device and a signature |
+| X-02 | Device | `hue-init /no/such/file` | Standard error contains `hue-init: execvp` followed by the reason; exit code 127 | `runtime/hue_init.c:403–405` | Device | No: needs a device and a signature |
+| X-03 | Device; another tracer that can trace `hue-init` | Run `hue-init /bin/sh -c true` under that tracer | Standard error contains `hue-init: TRACEME` followed by the reason; exit code 126 | `runtime/hue_init.c:397–400` | Device | No: needs a device and a signature; whether a usable tracer exists on the device is not verified |
+| X-04 | Device | `hue-init /bin/sh -c 'exit 7'` | Exit code 7 | `runtime/hue_init.c:430–431`, `488` | Device | No: needs a device and a signature |
+| X-05 | Device | `hue-init /bin/sh -c 'exit 255'` | Exit code 255 | Same | Device | No: needs a device and a signature |
+| X-06 | Device | `hue-init /bin/sh -c 'kill -TERM $$'` | Exit code 143, that is 128 plus 15 | `runtime/hue_init.c:435–436` | Device | No: needs a device and a signature |
+| X-07 | Device | `hue-init /bin/sh -c 'kill -KILL $$'` | Exit code 137, that is 128 plus 9 | Same | Device | No: needs a device and a signature |
+| X-08 | Device | `hue-init /bin/sh -c '(sleep 30; exit 9) & exit 5'`, and time it | Exit code 5; `hue-init` returns without waiting for the background `sleep`. The exit code is that of the first child | `runtime/hue_init.c:430–431` | Device | No: needs a device and a signature |
+| X-09 | Device; the image has `bin/sh` | `hue-init /bin/sh -c 'echo ok'` | Prints `ok`. Derived from the code, the `sh` that runs is the one in the image: the entry stop of this `execve` is intercepted as well, and the path is rewritten to `$IMAGE/bin/sh` | `runtime/hue_init.c:364`, `204–206`, `420` | Device | No: needs a device and a signature |
+| X-10 | Device; `ls` exists only in `usr/bin` of the image | `hue-init ls`, with `PATH` set to `/bin:/usr/bin` | Derived from the code, the `ls` that runs is the one in the image: `/bin/ls` and `/usr/bin/ls`, which `execvp` tries in turn, are rewritten to `$IMAGE/bin/ls` and `$IMAGE/usr/bin/ls` at their entry stops | `runtime/hue_init.c:403`, `364` | Device | No: needs a device and a signature |
+| X-11 | Device; a program exists only in `/system/bin` of the device | Put `/system/bin` into `PATH` and run `hue-init <program>` | Not verified. According to the image specification, a traced process fails to execute a program that comes with the system (`docs/image-spec.md:10`) | `runtime/hue_init.c:222–234` | Device | No: needs a device and a signature |
+
+### 3.3 Every rule of `translate_path`
+
+The cases in this group share their preconditions: the fixture, with all four variables set (unless stated otherwise). They share their steps: call `translate_path` with the path in the "input" column and look at the return value and the output; a return value of 1 means the path was rewritten, 0 means it was left alone. The files used by rule 2 are created in the fixture beforehand.
+
+| ID | Preconditions | Steps (input) | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| T-01 | Fixture; rule 1 | `relative/file` | Returns 0, output unchanged | `runtime/hue_init.c:157` | Local machine (fixture) | Yes |
+| T-02 | Fixture; rule 1 | The empty string | Returns 0, output empty | `runtime/hue_init.c:157` | Local machine (fixture) | Yes |
+| T-03 | Fixture; rule 2; the path exists neither in the upper directory nor in the image | `$HOME_REAL/usr/local/bin/neither` | Returns 1, output `$JOB_HOME/.hue-upper/usr/local/bin/neither` | `runtime/hue_init.c:162–173` | Local machine (fixture) | Yes |
+| T-04 | Fixture; rule 2; the image has `usr/local/bin/lo-only` | `$HOME_REAL/usr/local/bin/lo-only` | Returns 1, output `$IMAGE/usr/local/bin/lo-only` | `runtime/hue_init.c:171` | Local machine (fixture) | Yes |
+| T-05 | Fixture; rule 2; the upper directory has `usr/local/bin/up-only` | `$HOME_REAL/usr/local/bin/up-only` | Returns 1, output `$JOB_HOME/.hue-upper/usr/local/bin/up-only` | `runtime/hue_init.c:170` | Local machine (fixture) | Yes |
+| T-06 | Fixture; rule 2; both the upper directory and the image have `usr/local/bin/both` | `$HOME_REAL/usr/local/bin/both` | Returns 1, output the path in the upper directory: the upper directory wins | `runtime/hue_init.c:170–171` | Local machine (fixture) | Yes |
+| T-07 | Fixture; rule 3 | `$HOME_REAL/.hue/img1/x` | Returns 1, output `$IMAGE/img1/x` | `runtime/hue_init.c:175–178` | Local machine (fixture) | Yes |
+| T-08 | Fixture; rule 4 | `$HOME_REAL/.config/app/cfg` | Returns 0, output unchanged | `runtime/hue_init.c:180–183` | Local machine (fixture) | Yes |
+| T-09 | Fixture; rule 5 | `/root/.bashrc` | Returns 1, output `$JOB_HOME/.bashrc` | `runtime/hue_init.c:187–189` | Local machine (fixture) | Yes |
+| T-10 | Fixture; rule 6 | `/tmp/run1/out.txt` | Returns 1, output `$JOB_TMP/run1/out.txt` | `runtime/hue_init.c:193–195` | Local machine (fixture) | Yes |
+| T-11 | Fixture; rule 7 | `$IMAGE/bin/sh` | Returns 0, output unchanged | `runtime/hue_init.c:198–203` | Local machine (fixture) | Yes |
+| T-12 | Fixture; rule 8 | `/bin/sh` | Returns 1, output `$IMAGE/bin/sh` | `runtime/hue_init.c:204–206` | Local machine (fixture) | Yes |
+| T-13 | Fixture; rule 8 | `/usr/bin/env` | Returns 1, output `$IMAGE/usr/bin/env` | `runtime/hue_init.c:208–210` | Local machine (fixture) | Yes |
+| T-14 | Fixture; rule 8 | `/usr/local/bin/clang` | Returns 1, output `$IMAGE/usr/local/bin/clang` | `runtime/hue_init.c:212–215` | Local machine (fixture) | Yes |
+| T-15 | Fixture; rule 9 | Each of the 15 whitelisted directories (`runtime/hue_init.c:222–227`), once by itself and once with a path below it | All 30 inputs return 0 with the output unchanged | `runtime/hue_init.c:222–234` | Local machine (fixture) | Yes |
+| T-16 | Fixture; rule 10 | `/var/log/app.log` | Returns 1, output `$IMAGE/var/log/app.log` | `runtime/hue_init.c:237–239` | Local machine (fixture) | Yes |
+| T-17 | Fixture; rule 11; none of the four set | `/var/log/app.log` | Returns 0, output unchanged | `runtime/hue_init.c:242–244` | Local machine (fixture) | Yes |
+
+### 3.4 Boundary cases
+
+The steps are the same as in section 3.3.
+
+| ID | Preconditions | Steps (input) | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| E-01 | Fixture | Exactly the prefix: `/root`, `/tmp`, `/bin`, `/usr/bin` | All return 1; the outputs are `$JOB_HOME`, `$JOB_TMP`, `$IMAGE/bin` and `$IMAGE/usr/bin` | `runtime/hue_init.c:187`, `193`, `204`, `208` | Local machine (fixture) | Yes |
+| E-02 | Fixture | Exactly the prefix: `$IMAGE`, `/proc`, `/etc` | All return 0, output unchanged | `runtime/hue_init.c:200`, `230` | Local machine (fixture) | Yes |
+| E-03 | Fixture; the path exists in neither layer | Exactly the prefix: `$HOME_REAL/usr/local`, `$HOME_REAL/.hue` | Both return 1; the outputs are `$JOB_HOME/.hue-upper/usr/local` and `$IMAGE` | `runtime/hue_init.c:164–173`, `175–178` | Local machine (fixture) | Yes |
+| E-04 | Fixture | `$HOME_REAL` itself | Returns 0, output unchanged | `runtime/hue_init.c:162–183` | Local machine (fixture) | Yes |
+| E-05 | Fixture | `/usr/local`, without the trailing slash | Returns 1, output `$IMAGE/usr/local`. It does not satisfy rule 8 (rule 8 requires the path to start with `/usr/local/`); the result comes from rule 10, and the output is the same | `runtime/hue_init.c:212`, `237–239` | Local machine (fixture) | Yes |
+| E-06 | Fixture | `/rootx` | Returns 1, output `$IMAGE/rootx`: it does not go to `$JOB_HOME` | `runtime/hue_init.c:187`, `237–239` | Local machine (fixture) | Yes |
+| E-07 | Fixture | `/binx`, `/usr/binx`, `/tmpx` | All return 1; the outputs are `$IMAGE/binx`, `$IMAGE/usr/binx` and `$IMAGE/tmpx` | `runtime/hue_init.c:193`, `204`, `208`, `237–239` | Local machine (fixture) | Yes |
+| E-08 | Fixture; none of the four set | `/bin/sh`, `/usr/bin/env`, `/usr/local/bin/clang` | All return 0, output unchanged: rule 8 does not apply | `runtime/hue_init.c:198` | Local machine (fixture) | Yes |
+| E-09 | Fixture; none of the four set | `/var/log/app.log`, `/` | Both return 0, output unchanged: rule 10 does not apply | `runtime/hue_init.c:237`, `242–244` | Local machine (fixture) | Yes |
+| E-10 | Fixture; none of the four set | `/root/.bashrc`, `/tmp/x` | Both return 1; the outputs are `/tmp/hue-job-home/.bashrc` and `/tmp/hue-job-tmp/x`: rules 5 and 6 still apply, with the default values | `runtime/hue_init.c:106–109`, `187–195` | Local machine (fixture) | Yes |
+| E-11 | Fixture; `HUE_IMAGE_ROOT` set to the empty string, the other three set | `/bin/sh`, `/var/log/app.log` | Both return 0, output unchanged: the same as with `HUE_IMAGE_ROOT` unset | `runtime/hue_init.c:104–105`, `198` | Local machine (fixture) | Yes |
+| E-12 | Fixture; none of the four set | `$HOME_REAL/.hue/img1/x` | Returns 1, output `/img1/x`: with an empty `$IMAGE`, rule 3 translates the path to a physical path at the top of the file system. Whether this is a defect is for development to decide | `runtime/hue_init.c:175–178` | Local machine (fixture) | Yes |
+| E-13 | Fixture; none of the four set; the computer running the fixture has no `/usr/local/bin/neither` | `$HOME_REAL/usr/local/bin/neither` | Returns 1, output `/tmp/hue-job-home/.hue-upper/usr/local/bin/neither`: without an image, the lower layer is checked at the physical path `/usr/local/…` | `runtime/hue_init.c:112`, `162–173` | Local machine (fixture) | Yes |
+| E-14 | Fixture | `/` | Returns 1, output `$IMAGE/`, with the trailing slash | `runtime/hue_init.c:236–239` | Local machine (fixture) | Yes |
+| E-15 | Fixture | `/root/../etc/passwd` | Returns 1, output `$JOB_HOME/../etc/passwd`: `..` is not normalized and is left for the kernel to resolve as a physical path. Whether it should be normalized first is for development to decide | `runtime/hue_init.c:187–189` | Local machine (fixture) | Yes |
+| E-16 | Fixture | `/bin/../x`, `/./root/.x`, `/x/../root/.x` | All return 1; the outputs are `$IMAGE/bin/../x`, `$IMAGE/./root/.x` and `$IMAGE/x/../root/.x`: `.` and `..` are kept as they are after matching. Without translation the last two inputs name the same file as `/root/.x`; with translation they end up in different places | `runtime/hue_init.c:204–206`, `237–239` | Local machine (fixture) | Yes |
+| E-17 | Fixture | `//bin/sh`, `/bin//sh` | Both return 1; the outputs are `$IMAGE//bin/sh` and `$IMAGE/bin//sh` | `runtime/hue_init.c:204–206`, `237–239` | Local machine (fixture) | Yes |
+| E-18 | Fixture | A path of 4090 characters: `/` followed by 4089 `a` | Returns 1, and the output is only 4095 characters long: `$IMAGE` plus the path exceeds `PATH_MAX`, and `snprintf` truncates the output without reporting it. Whether this is a defect is for development to decide | `runtime/hue_init.c:238`, `251` | Local machine (fixture) | Yes |
+| E-19 | Fixture | `$IMAGE` followed directly by `x`, then `/y` | Returns 0, output unchanged: rule 7 only compares the prefix and does not look at the character after it | `runtime/hue_init.c:200` | Local machine (fixture) | Yes |
+| E-20 | Fixture | `$HOME_REAL` followed directly by `X` | Returns 0, output unchanged: rule 4 handles it first, and the whitelist is never reached | `runtime/hue_init.c:162–183` | Local machine (fixture) | Yes |
+| E-21 | Fixture | `$HOME_REAL/usr/localx`; `$HOME_REAL/.hue` followed directly by `x`; `$HOME_REAL/.hue-img/x` | All return 1; the outputs are `$JOB_HOME/.hue-upper/usr/localx`, `$IMAGE` followed directly by `x`, and `$IMAGE-img/x`: rules 2 and 3 also only compare the prefix | `runtime/hue_init.c:164`, `175` | Local machine (fixture) | Yes |
+| E-22 | Fixture | `/procx`, `/libx`, `/usr/libx`, `/usr/lib64x` | All return 1, output `$IMAGE` followed by the path: rule 9 requires the end of the string or `/` after the prefix, so these four inputs are not whitelisted | `runtime/hue_init.c:230`, `237–239` | Local machine (fixture) | Yes |
+| E-23 | Fixture | `/usr`, `/usr/share/x` | Both return 1, output `$IMAGE` followed by the path: `/usr` itself is not whitelisted | `runtime/hue_init.c:222–227`, `237–239` | Local machine (fixture) | Yes |
+| E-24 | Fixture; the test `$IMAGE` is placed under `/tmp` | `$IMAGE/bin/sh` | Returns 1; the output is `$JOB_TMP` followed by `$IMAGE` without the leading `/tmp`, then `/bin/sh`: rule 6 is checked before rule 7. Do not place the image root directory used for tests under `/tmp` or `/root` | `runtime/hue_init.c:193`, `200` | Local machine (fixture) | Yes |
+| E-25 | Fixture; `HUE_JOB_HOME` and `HUE_IMAGE_ROOT` end with a slash | `/root/x`, `/bin/sh` | The outputs contain two consecutive slashes: `$JOB_HOME//x`, `$IMAGE//bin/sh` | `runtime/hue_init.c:188`, `205` | Local machine (fixture) | Yes |
+| E-26 | Fixture; `HUE_HOME_REAL` set to a value other than the default | `$HOME_REAL/a`; `$HOME_REAL` followed directly by `x` | Both return 0, output unchanged | `runtime/hue_init.c:162–183` | Local machine (fixture) | Yes |
+| E-27 | Fixture; none of the four set | Read the configuration | The default values of `HUE_JOB_HOME`, `HUE_JOB_TMP` and `HUE_HOME_REAL` are `/tmp/hue-job-home`, `/tmp/hue-job-tmp` and `/storage/Users/currentUser`; the upper directory is `/tmp/hue-job-home/.hue-upper` | `runtime/hue_init.c:106–112` | Local machine (fixture) | Yes |
+
+### 3.5 Cases that are not rewritten
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| N-01 | Fixture | Input `./x`, `../x`, `relative/file` | All return 0, output unchanged | `runtime/hue_init.c:157`, `253` | Local machine (fixture) | Yes |
+| N-02 | Fixture | Input the 15 whitelisted directories themselves and paths below them | All return 0, output unchanged (same as T-15) | `runtime/hue_init.c:222–234` | Local machine (fixture) | Yes |
+| N-03 | Fixture | Input `$IMAGE`, `$IMAGE/`, `$IMAGE/bin/sh` | All return 0, output unchanged | `runtime/hue_init.c:200–203` | Local machine (fixture) | Yes |
+| N-04 | Device | `hue-init /bin/sh -c 'cd /root && echo hi > ./rel.txt && cat ./rel.txt'` | Prints `hi`: relative paths are not rewritten and are resolved against the physical current directory (here `$JOB_HOME`) | `runtime/hue_init.c:253` | Device | No: needs a device and a signature |
+| N-05 | Device | `hue-init /bin/sh -c 'cat /etc/hostname'` | The file read is `/etc/hostname` on the device: whitelisted directories are passed through | `runtime/hue_init.c:222–234` | Device | No: needs a device and a signature |
+| N-06 | Device; `$IMAGE/opt/from-image.txt` exists | `hue-init /bin/sh -c "cat $IMAGE/opt/from-image.txt"` | The file read is the one in the image: paths under `$IMAGE` are not rewritten | `runtime/hue_init.c:200–203` | Device | No: needs a device and a signature |
+
+### 3.6 Reverse translation for `getcwd`
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| G-01 | Fixture; all four set | Call `reverse_translate` with `$JOB_HOME/proj` and `$JOB_HOME` | Both return 1; the outputs are `/root/proj` and `/root` | `runtime/hue_init.c:292–293` | Local machine (fixture) | Yes |
+| G-02 | Fixture; all four set | `$JOB_TMP/run1`, `$JOB_TMP` | Both return 1; the outputs are `/tmp/run1` and `/tmp` | `runtime/hue_init.c:295–296` | Local machine (fixture) | Yes |
+| G-03 | Fixture; all four set | `$IMAGE/storage/Users/currentUser/proj`, `$IMAGE/storage/Users/currentUser` | Both return 1; the outputs are `/proj` and the empty string | `runtime/hue_init.c:298–302` | Local machine (fixture) | Yes |
+| G-04 | Fixture; all four set | `$IMAGE/usr/bin` | Returns 1, output `/usr/bin` | `runtime/hue_init.c:304–305` | Local machine (fixture) | Yes |
+| G-05 | Fixture; all four set | `$IMAGE` itself | Returns 1, output the empty string: nothing is left after `$IMAGE` is removed (see G-15) | `runtime/hue_init.c:304–305` | Local machine (fixture) | Yes |
+| G-06 | Fixture; all four set | `$JOB_HOME` followed directly by `x`, then `/y`; `$IMAGE` followed directly by `x`, then `/y` | Both return 0, output unchanged: the reverse translation requires the end of the string or `/` after the prefix | `runtime/hue_init.c:292`, `304` | Local machine (fixture) | Yes |
+| G-07 | Fixture; all four set | `/other/path`, `/proc/self` | Both return 0, output unchanged | `runtime/hue_init.c:307` | Local machine (fixture) | Yes |
+| G-08 | Fixture; none of the four set | `/storage/Users/currentUser/proj`, `/storage/Users/currentUser` | Both return 1; the outputs are `/proj` and the empty string: without an image, physical paths under the real HOME also have the prefix removed, while `translate_path` leaves them alone (rule 4), so the two are not inverse. Whether this is a defect is for development to decide | `runtime/hue_init.c:298–302`, `180–183` | Local machine (fixture) | Yes |
+| G-09 | Fixture; all four set | `$JOB_HOME/.hue-upper/usr/local/bin/x` | Returns 1, output `/root/.hue-upper/usr/local/bin/x` | `runtime/hue_init.c:292–293` | Local machine (fixture) | Yes |
+| G-10 | Fixture; none of the four set | `/storage/Users/currentUser/usr/local/x` | Returns 1, output `/usr/local/x` (same reason as G-08) | `runtime/hue_init.c:298–302` | Local machine (fixture) | Yes |
+| G-11 | Device | `hue-init /bin/sh -c 'cd /root && /bin/pwd'` | Prints `/root`: the path of `chdir` is rewritten to `$JOB_HOME`, and the result of `getcwd` is translated back | `runtime/hue_init.c:359`, `372`, `457–458` | Device | No: needs a device and a signature |
+| G-12 | Device | `hue-init /bin/sh -c 'cd /tmp && /bin/pwd'` | Prints `/tmp` | Same | Device | No: needs a device and a signature |
+| G-13 | Device | `hue-init /bin/sh -c 'cd /bin && /bin/pwd'` | Prints `/bin` | Same | Device | No: needs a device and a signature |
+| G-14 | Device | `hue-init /bin/sh -c 'cd /storage && /bin/pwd'` | Prints `/storage`: it is under none of the prefixes, so the physical path is kept | `runtime/hue_init.c:307` | Device | No: needs a device and a signature |
+| G-15 | Device | `hue-init /bin/sh -c 'cd / && /bin/pwd'` | Derived from the code, it prints an empty line: `/` is translated to `$IMAGE/`, the current directory recorded by the kernel is `$IMAGE`, and the reverse translation removes it and leaves the empty string (G-05). The document says "`/` itself is translated to `$IMAGE`" (`docs/how-it-works.md:93`) and does not mention this result; whether the output should be `/` instead is for development to decide | `runtime/hue_init.c:237–239`, `304–305`, `348–350` | Device | No: needs a device and a signature |
+| G-16 | Device; helper program | The helper program enters `$JOB_HOME` and calls getcwd with a buffer of length 1 | The call fails with `errno` set to `ERANGE`, as it would without `hue-init`: a return value of the system call that is not greater than 0 is not handled | `runtime/hue_init.c:343` | Device | No: needs a helper program, a device and a signature |
+| G-17 | Device; helper program | The helper program issues the raw getcwd system call in `$JOB_HOME/proj` | The return value of the system call is 11, that is the length of `/root/proj` plus 1 | `runtime/hue_init.c:347–350` | Device | No: needs a helper program, a device and a signature |
+| G-18 | An aarch64 environment that has `hue-init`; `HUE_JOB_HOME` is a real directory whose name is shorter than `/root` (or `HUE_JOB_TMP` is shorter than `/tmp`); helper program | The helper program calls getcwd in that directory with a buffer that is just large enough for the physical path | The buffer still contains the physical path and the return value of the system call is unchanged: the new path is not written back when, including the terminating null character, it is longer than the returned length. With the default values (`/tmp/hue-job-home` and `/tmp/hue-job-tmp`) the new path is always as long as or shorter than the physical path, so this branch cannot be reached; the two paths PolarisTerm passes are paths under the job directory (`src/main/hue.ts:763–764`), whose lengths were not checked one by one. A directory with a name shorter than `/root` can only exist at the top of the file system; according to the image specification `hue-init` is a process without privileges (`docs/image-spec.md:12`), and whether such a directory can be created on the device is not verified | `runtime/hue_init.c:348` | The local machine with a cross toolchain, or an aarch64 environment with root | No: needs the toolchain or the environment; the more practical way is in section 5.1 |
+| G-19 | Device; the image has `usr/local`, the upper directory does not | `hue-init /bin/sh -c 'cd $HOME_REAL/usr/local && /bin/pwd'` | Derived from the code, it prints `/usr/local`, not the original path: physically this directory is `$IMAGE/usr/local`, and the reverse translation handles it as such. Whether this is a defect is for development to decide | `runtime/hue_init.c:169–171`, `304–305` | Device | No: needs a device and a signature |
+| G-20 | Device; the upper directory also has `usr/local` | Same as G-19 | Derived from the code, it prints `/root/.hue-upper/usr/local` (see G-09) | `runtime/hue_init.c:170`, `292–293` | Device | No: needs a device and a signature |
+
+### 3.7 Which argument of which system calls is rewritten
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| Y-01 | Device | `hue-init /bin/sh -c 'ls /bin'` | The listing is the content of `bin/` in the image, not the one of the device's system | `runtime/hue_init.c:363`, `204–206` | Device | No: needs a device and a signature |
+| Y-02 | Device | `hue-init /bin/sh -c 'ls'` | Derived from the code, the shell finds the `ls` of the image in `/bin` and `/usr/bin` with calls such as `newfstatat`, `faccessat` and `statx`, then runs it with `execve` | `runtime/hue_init.c:364`, `370–373` | Device | No: needs a device and a signature |
+| Y-03 | Device; `$JOB_TMP/a` exists | `hue-init /bin/sh -c 'mv /tmp/a /tmp/b'`, then look at `$JOB_TMP` and at the physical `/tmp` on the device | Derived from the code, `renameat` rewrites only the old path: the old path is `$JOB_TMP/a`, the new path is still `/tmp/b`. Where the file ends up depends on whether the physical `/tmp` on the device can be written; not verified. This agrees with the description at `docs/how-it-works.md:53` | `runtime/hue_init.c:369` | Device | No: needs a device and a signature |
+| Y-04 | Device | `hue-init /bin/sh -c 'ln -s /bin/sh /tmp/link'` | Derived from the code, no argument is rewritten: the 2nd argument of `symlinkat` is a directory descriptor, so no path can be read from it; the path of the link itself is the 3rd argument and is not rewritten. The link is created at the physical `/tmp/link`; whether that succeeds is not verified (`docs/how-it-works.md:52`) | `runtime/hue_init.c:368`, `376`, `252` | Device | No: needs a device and a signature |
+| Y-05 | Device | `rm /tmp/a`, `mkdir /tmp/d`, `rmdir /tmp/d`, `test -e /bin/sh`, `ls -l /bin/sh`, and `readlink /bin/sh` when `/bin/sh` is a symbolic link | The paths of `unlinkat`, `mkdirat`, `faccessat`, `newfstatat`, `statx` and `readlinkat` are all rewritten, and the operations land in the image or the job directory | `runtime/hue_init.c:365–373` | Device | No: needs a device and a signature |
+| Y-06 | Device; `/tmp/f` exists | `hue-init /bin/sh -c 'chmod 600 /tmp/f'` | Derived from the code, the path is not rewritten: `fchmodat` is not in the table of handled system calls, so `chmod` acts on the physical `/tmp/f`. Other system calls that take a path and are not in the table (`utimensat`, `statfs`, `mknod`, for example) are not rewritten either. How much the tools in an image rely on these calls is not verified | `runtime/hue_init.c:361–375` | Device | No: needs a device and a signature |
+| Y-07 | Device; the image has `truncate` | `truncate -s 0 /tmp/f` | The path is not rewritten: the number of `truncate` (45) is defined, but no rewriting is attached to it (`docs/how-it-works.md:60`) | `runtime/hue_init.c:87`, `374` | Device | No: needs a device and a signature |
+| Y-08 | Device; the image has `opt/` | `hue-init /bin/sh -c 'cd /opt && ls'` | The path of `chdir` is rewritten to `$IMAGE/opt`, and the listing is the content of `opt/` in the image | `runtime/hue_init.c:372`, `237–239` | Device | No: needs a device and a signature |
+
+### 3.8 Signals and stops
+
+The handling is in the table at `docs/how-it-works.md:71–76`; the code is at `runtime/hue_init.c:442–482`.
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| S-01 | Device | `hue-init /bin/sh -c 'ls /bin'` | A system call stop (`SIGTRAP` plus `0x80`) leads to rewriting only on entry; on return nothing is done except for `getcwd`: the result of Y-01 holds and the program runs normally | `runtime/hue_init.c:446–471` | Device | No: needs a device and a signature |
+| S-02 | Device | Same; the shell has to `fork` and then `execve` | Exit code 0; the shell is not killed by `SIGTRAP`: the stops for events such as executing a new program, `fork`, `clone` and exit are discarded and not forwarded | `runtime/hue_init.c:472–476` | Device | No: needs a device and a signature |
+| S-03 | Device; helper program | The helper program sends itself `SIGTRAP`, then prints a line and exits normally | Derived from the code, it prints the line and exits with code 0: breakpoint traps are discarded as well | `runtime/hue_init.c:472–476` | Device | No: needs a helper program, a device and a signature |
+| S-04 | Device | `hue-init /bin/sh -c 'kill -STOP $$; echo after'` | Derived from the code, it prints `after` and exits with code 0: `SIGSTOP` is discarded and the program is not stopped. `SIGTSTP`, `SIGTTIN` and `SIGTTOU` are handled the same way. This means a traced program cannot be stopped with these signals | `runtime/hue_init.c:477–479` | Device | No: needs a device and a signature |
+| S-05 | Device | `hue-init /bin/sh -c 'trap "echo caught" USR1; kill -USR1 $$; echo done'` | Derived from the code, it prints `caught` and then `done`: other signals are forwarded to the traced program | `runtime/hue_init.c:480–482` | Device | No: needs a device and a signature |
+| S-06 | Device | While `hue-init /bin/sh -c 'sleep 60'` runs, send `SIGTERM` to the traced process from another terminal | The exit code of `hue-init` is 143 | `runtime/hue_init.c:435–436`, `480–482` | Device | No: needs a device and a signature |
+| S-07 | Device | `hue-init /bin/sh -c 'kill -INT $$'` | Exit code 130, that is 128 plus 2 | Same | Device | No: needs a device and a signature |
+
+### 3.9 Child processes
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| C-01 | Device | `hue-init /bin/sh -c 'ls /bin'` | `ls` is a child created with `fork`, and its path calls are rewritten as well: the result of Y-01 holds | `runtime/hue_init.c:415` | Device | No: needs a device and a signature |
+| C-02 | Device | `hue-init /bin/sh -c 'sh -c "ls /bin"'` | The grandchild is traced as well; the result is the same as Y-01 | `runtime/hue_init.c:415` | Device | No: needs a device and a signature |
+| C-03 | Device; helper program | The helper program creates a thread and calls `newfstatat` with `/bin/sh` in that thread | Derived from the code, the path call in the thread is rewritten as well: processes created with `clone` are traced automatically | `runtime/hue_init.c:416` | Device | No: needs a helper program, a device and a signature |
+| C-04 | Device | `hue-init /bin/sh -c 'sleep 300 & exit 0'`; after it returns, check with `ps` | Exit code 0 and an immediate return; the `sleep` process no longer exists: the traced processes are killed when `hue-init` exits | `runtime/hue_init.c:418`, `430–431` | Device | No: needs a device and a signature |
+| C-05 | Device | `hue-init /bin/sh -c 'sleep 5 & wait'` | It exits after about 5 seconds with code 0: when other traced processes exit, `hue-init` keeps looping until the first child exits | `runtime/hue_init.c:430–433` | Device | No: needs a device and a signature |
+| C-06 | Device; a helper program that creates more than 65 processes at the same time, each of which calls getcwd | Run it and check every result | Not verified. Derived from the code, the table that records the getcwd buffers has at most 64 entries (`HUE_MAX_PIDS`); getcwd of the 65th process is not translated back and returns the physical path | `runtime/hue_init.c:274`, `324–329` | Device | No: needs a helper program, a device and a signature |
+| C-07 | Device; a helper program that creates a child with `vfork` or `posix_spawn` | The child calls `newfstatat` with `/bin/sh` | Not verified: `PTRACE_O_TRACEVFORK` is not among the trace options, so whether such a child is traced automatically depends on the kernel | `runtime/hue_init.c:412–418` | Device | No: needs a helper program, a device and a signature |
+
+### 3.10 Scratch area
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| W-01 | Device; the helper program issues a system call in a thread that has less than 64 KiB of mapped memory below its stack pointer | In that thread, call `newfstatat` with the absolute path `/bin/sh` | Derived from the code, the system call runs with the original path `/bin/sh`: when the scratch area (stack pointer minus 64 KiB) cannot be written, the original path is kept | `runtime/hue_init.c:133–152`, `258–259` | Device | No: needs a helper program, a device and a signature |
+| W-02 | Same as W-01, with `HUE_TRACE_DEBUG` set | Same as W-01 | Standard error contains a line that starts with `[hue] scratch poke failed` | `runtime/hue_init.c:144–147` | Device | No: needs a helper program, a device and a signature |
+| W-03 | Device; helper program | The helper program calls `newfstatat` with `/bin/sh` in its main thread | The system call sees `$IMAGE/bin/sh`: the argument register points to the new path in the scratch area, and the original string was not overwritten | `runtime/hue_init.c:258–269` | Device | No: needs a helper program, a device and a signature |
+
+### 3.11 The log of `HUE_TRACE_DEBUG`
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| D-01 | Device | Run `hue-init /bin/sh -c 'ls /bin'` without `HUE_TRACE_DEBUG` | Standard error contains no line that starts with `[hue]` | `runtime/hue_init.c:113` | Device | No: needs a device and a signature |
+| D-02 | Device | Run `hue-init /bin/sh -c 'ls /bin'` with `HUE_TRACE_DEBUG=1` | Derived from the code, standard error contains in this order `[hue] TRACEME ok`, `[hue] child <pid> initial stop sig=19` (19 is the number of `SIGSTOP`), several lines of `[hue] pid=<pid> sc-path <original path> → <new path>` (for example `/bin/ls` to `$IMAGE/bin/ls`), and finally `[hue] done, exit=0` | `runtime/hue_init.c:401`, `410`, `261`, `487` | Device | No: needs a device and a signature |
+| D-03 | Fixture | Set `HUE_TRACE_DEBUG` to the empty string; in another run set it to `0` | In both runs the log is turned on: only whether the variable is set matters | `runtime/hue_init.c:113` | Local machine (fixture) | Yes |
+| D-04 | Device | Run `hue-init /bin/sh -c 'cd /root && /bin/pwd'` with `HUE_TRACE_DEBUG=1` | Standard error contains the line `[hue] pid=<pid> getcwd rev /root` | `runtime/hue_init.c:353` | Device | No: needs a device and a signature |
+| D-05 | Device | With `HUE_TRACE_DEBUG=1`, redirect standard output and standard error to two separate files | The log appears only in the file for standard error | `runtime/hue_init.c:145`, `261`, `268`, `353`, `401`, `410`, `487` | Device | No: needs a device and a signature |
+
+### 3.12 The build script
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| B-01 | Local machine | `bash -n scripts/build.sh` | Exit code 0, no output | `scripts/build.sh:1`; `.github/workflows/ci.yml:20` | Local machine | Yes |
+| B-02 | Local machine | `bash scripts/build.sh --help`, `bash scripts/build.sh -h` | Exit code 0, three lines of usage on standard output | `scripts/build.sh:60` | Local machine | Yes |
+| B-03 | Local machine | `bash scripts/build.sh --no-such-option` | Usage on standard error, then the last line `错误：未知参数：--no-such-option`; exit code 2 | `scripts/build.sh:61` | Local machine | Yes |
+| B-04 | Local machine | `bash scripts/build.sh --check --sign` | Usage and `错误：只接受一个参数`, exit code 2; DevEco Studio is not looked for and nothing is signed | `scripts/build.sh:54` | Local machine | Yes |
+| B-05 | Local machine without DevEco Studio | `bash scripts/build.sh`, `bash scripts/build.sh --check` | Standard error is `错误：找不到 DevEco Studio；用环境变量 DEVECO_HOME 指到它的安装目录`, exit code 4; no `dist/` directory is created | `scripts/build.sh:76` | Local machine | Yes |
+| B-06 | Local machine without DevEco Studio | `bash scripts/build.sh --sign` | Derived from the code, the same as B-05 with exit code 4: the script looks for DevEco Studio before it checks the signing environment variables, so it neither compiles nor signs. This command was not run for this document | `scripts/build.sh:76`, `265` | Local machine | Yes, not run |
+| B-07 | Build machine | `scripts/build.sh` | Exit code 0; `dist/hue-init`, `dist/libhueshim.so` and `dist/SHA256SUMS` are created; the output contains `核对通过` and `产物在 dist/` | `scripts/build.sh:270–293` | Build machine | No: needs a computer with DevEco Studio |
+| B-08 | Build machine; the outputs exist | `scripts/build.sh --check` | Exit code 0; several `ok` lines for each output (architecture, type, shared libraries needed, exported dynamic symbols, plus the symbol table for `hue-init`), then `核对通过` | `scripts/build.sh:125–188` | Build machine | No: needs a computer with DevEco Studio |
+| B-09 | Build machine; there is no `dist/` directory | `scripts/build.sh --check` | `不符合 hue-init 不存在`, `不符合 libhueshim.so 不存在`, then the last line `核对不通过`; exit code 1 | `scripts/build.sh:128`, `186`, `259` | Build machine | No: needs a computer with DevEco Studio |
+| B-10 | Build machine; an x86-64 ELF file is copied to `dist/hue-init` | `scripts/build.sh --check` | One line `不符合 hue-init 的架构：预期 … 实际 …`; exit code 1 | `scripts/build.sh:131–135` | Build machine | No: needs a computer with DevEco Studio |
+| B-11 | Build machine; the outputs exist | Run `sha256sum -c SHA256SUMS` inside `dist/` | Every file is `OK`, exit code 0 | `docs/build.md:32` | Build machine | No: needs a computer with DevEco Studio |
+| B-12 | Build machine | Run `scripts/build.sh` twice in a row and compare the two `dist/SHA256SUMS` files | Not verified. The document only says that the SHA-256 depends on the DevEco Studio in use (`docs/build.md:114`); it does not say whether two builds on the same computer give the same result | `docs/build.md:114` | Build machine | No: needs a computer with DevEco Studio |
+| B-13 | Build machine | `scripts/build.sh --sign`, without the certificate environment variables | Exit code 0; `dist/hue-init.signed` is created; the output contains `签名已核对：self-sign`; `dist/SHA256SUMS` has three lines | `scripts/build.sh:238–252`; `docs/build.md:62`, `72` | Build machine | No: needs a computer with DevEco Studio |
+| B-14 | Build machine | Set only one of the three certificate environment variables (to any value that does not point to a real file) and run `--sign` | `证书签名要同时给出 …；不退回自签`, exit code 5; the script stops before compiling and `dist/` is unchanged | `scripts/build.sh:218–221`; `docs/build.md:94` | Build machine | No: needs a computer with DevEco Studio |
+| B-15 | Build machine | Set all three certificate environment variables, with the first two pointing to files that do not exist | Exit code 5 | `scripts/build.sh:222–223` | Build machine | No: needs a computer with DevEco Studio |
+| B-16 | Build machine; a certificate chain file, a keystore file and a key alias are available | `scripts/build.sh --sign` | Exit code 0; the output contains `签名已核对：certificate` | `scripts/build.sh:231–252`; `docs/build.md:73`, `96` | Build machine | No: needs the signing material (section 7.3) |
+| B-17 | Build machine; `--sign` has been run before | Run `scripts/build.sh` again without arguments | The output contains a line that starts with `注意：dist/hue-init.signed 是以前运行 --sign 留下的`; `dist/SHA256SUMS` has two lines | `scripts/build.sh:294–301` | Build machine | No: needs a computer with DevEco Studio |
+| B-18 | Build machine; the certificate and the keystore are protected with passwords | Run `--sign` and look at the output | In the last three lines of the signing tool's output, the passwords are replaced by `***` | `scripts/build.sh:243–246`; `docs/build.md:97` | Build machine | No: needs the signing material (section 7.3) |
+
+### 3.13 The pre-commit scan script
+
+| ID | Preconditions | Steps | Expected result | Basis | Where | Can run now |
+|---|---|---|---|---|---|---|
+| P-01 | Local machine | `python3 scripts/scan_before_commit.py --all` | `命中 0 处`, exit code 0 | `scripts/scan_before_commit.py:385–386` | Local machine | Yes |
+| P-02 | Local machine | `python3 scripts/scan_before_commit_test.py` | `Ran 13 tests`, `OK`, exit code 0 | `scripts/scan_before_commit_test.py` (13 `test_` methods) | Local machine | Yes |
+| P-03 | Local machine; only the two versions of this document are staged | `python3 scripts/scan_before_commit.py` | `扫描范围：暂存区里的 2 个文件`, `命中 0 处`, exit code 0 | `scripts/scan_before_commit.py:367–373`, `385–386` | Local machine | Yes |
+| P-04 | Local machine; nothing is staged | `python3 scripts/scan_before_commit.py` | `暂存区里没有要提交的文件`, exit code 0 | `scripts/scan_before_commit.py:368–371` | Local machine | Yes |
+| P-05 | Local machine; a file containing an internal-address pattern is staged (written the way the examples in the test file are written) | `python3 scripts/scan_before_commit.py` | The output states the number of hits, exit code 1 | `scripts/scan_before_commit.py:13`, `386`; `scripts/scan_before_commit_test.py:188–197` | Local machine | Yes |
+| P-06 | Local machine; the working tree has files that are neither tracked nor ignored | `python3 scripts/scan_before_commit.py --worktree` | These files are scanned as well; with `--all` they are not in the scope | `scripts/scan_before_commit.py:8–9`, `247–252`; `scripts/scan_before_commit_test.py:234–249` | Local machine | Yes |
+
+## 4. Host-side checks of the shim `libhueshim.so`
+
+### 4.1 Commands and results
+
+Run on the local machine (section 1.3) on 2026-12-29:
+
+| Command | Exit code | Result |
+|---|---|---|
+| `gcc -fsyntax-only runtime/hue_shim.c` | 0 | One warning: at `runtime/hue_shim.c:325` a null pointer is passed to an argument declared as not nullable (the 2nd argument of `stat`, `-Wnonnull`) |
+| `gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c` | 0 | Two warnings: at `runtime/hue_shim.c:323` the parameter `mode` is not used (`-Wunused-parameter`); at `runtime/hue_shim.c:325` the same warning as above |
+| `gcc -fsyntax-only -D__MUSL__ runtime/hue_shim.c` | 0 | Same as the first command: the source file does not use `__MUSL__`; only `scripts/build.sh:271` passes this definition |
+| `gcc -O2 -fPIC -shared -o libhueshim.so runtime/hue_shim.c -ldl` (the output is written outside the repository and deleted after the check) | 0 | It links into an x86-64 shared library. `nm -D --defined-only` lists exactly the 26 shim function names as defined symbols, the same names as the list at `scripts/build.sh:110–111`; the shared library it needs is `libc.so.6`. It does not meet what `scripts/build.sh --check` expects (the symbols `_init` and `_fini`, and `libc.so`; `scripts/build.sh:152`, `171–177`), so the checks of `--check` cannot be applied as they are to an output of the host's gcc |
+| `gcc -fsyntax-only runtime/hue_init.c` | 1 | Does not pass: a warning at line 250 first, then 5 errors from line 265 on, all because the x86_64 headers have no `struct user_pt_regs`. This is caused by the different architecture, not by an error in the code; whether it passes with an aarch64 compiler was not checked for this document |
+
+### 4.2 What the two warnings mean
+
+- Line 323: `access` does not use its parameter `mode`. This is the documented behaviour: `access` only tells whether the path exists and does not look at `mode` (`docs/how-it-works.md:184`). The warning does not affect the behaviour.
+- Line 325: when `faccessat` receives an absolute path it runs `stat(p, 0)`, passing a null pointer as the buffer of `stat`. Derived from the code, this call does not succeed, and `faccessat` returns -1 whether the path exists or not; this does not agree with the description at `docs/how-it-works.md:185` (the path is handed to `stat` to find out whether it exists). The actual result on the target platform was not verified. Whether this is a defect is for development to decide.
+
+### 4.3 Limits of this kind of check
+
+- The headers on the host are glibc's; the target is musl. A syntax check only shows that the source file passes the glibc headers; it does not show that it passes the musl headers, and even less that it behaves the same after linking.
+- Differences seen for this document: the warning at line 325 comes from the attribute declaration of `stat` in the glibc headers; whether the musl headers carry the same declaration was not checked, so whether this warning appears with the target toolchain is not verified either. The host output needs `libc.so.6`, the target output `libc.so`. The defined dynamic symbols of the host's gcc output do not include `_init` and `_fini`. `scripts/build.sh` uses clang with `--target=aarch64-linux-ohos` and `-D__MUSL__ -O2 -fPIC -shared -ldl` (`scripts/build.sh:195`, `271`), which differs from gcc.
+- Not checked for this document; only compiling with the SDK and running on a device can check them: the size and fields of `struct dirent` with the musl headers (the shim fills in this structure itself in `readdir`, `runtime/hue_shim.c:383–392`); the behaviour of `dlsym(RTLD_NEXT, …)` with the target's dynamic linker; calls inside glibc that bypass the shim (for example, `fopen` does not necessarily go through the shim's `open` when it opens a file internally).
+- Linking at `-O2` adds one warning: the `snprintf` at `runtime/hue_shim.c:99` may truncate its output (`-Wformat-truncation`); with `-Wall -Wextra` added there are 24 warnings in total, which were not examined one by one.
+- When lines 94–114 and lines 290–308 of `runtime/hue_init.c` are compiled in the fixture with `-Wall`, the `snprintf` calls at line 112 and at line 299 each produce a warning of the same kind. `scripts/build.sh` does not turn on `-Wall` when it compiles (`scripts/build.sh:270`), so the real build does not report them.
+- `-fsyntax-only` does not produce any file.
+- PolarisTerm does not load the shim when it runs a task (`src/main/hue.ts:756–761`, `docs/known-limitations.zh-CN.md:54`), so the checks of the shim have lower priority than those of `hue-init`. Whether to do functional tests of the shim is the subject of section 7.4.
+
+## 5. Suggestions for test tooling
+
+### 5.1 What needs a change to the program first
+
+Decided by the project manager and development.
+
+1. Move `translate_path`, `reverse_translate` and the code that reads the configuration (`runtime/hue_init.c:94–114`, `155–245`, `290–308`) into a separate compilation unit and a header file, so that `runtime/hue_init.c` keeps only the ptrace part. Unit tests can then be done on the local machine with gcc, and the cases marked "local machine (fixture)" in sections 3.3–3.6 can be turned into tests that run automatically; the compile command at `scripts/build.sh:270` has to include the new source file. The fixture described in section 3.1 shows that this way works: the three parts that were taken out depend neither on ptrace nor on architecture-specific headers, and they compile with gcc as they are.
+2. For the branches "the new path does not fit into the buffer" (`runtime/hue_init.c:348`) and "the scratch area cannot be written" (`runtime/hue_init.c:258–259`), either split out a small function that can be called on its own, or add a switch used only for tests. On a device these two branches are hard to reach now (G-18, W-01).
+3. Write a helper program for the tests, compile it with the SDK and sign it together with the image. It has to be able to issue specified system calls, run in a thread with a very small stack, create threads and many child processes, and create a child with `vfork`. S-03, C-03, C-06, C-07, G-16, G-17 and W-01 to W-03 all need it.
+4. The list of symbols that `scripts/build.sh --check` expects (`scripts/build.sh:110–111`) and the function definitions in `runtime/hue_shim.c` are kept in step by hand. A check could be added that counts the function definitions in the source file and compares. Checked for this document: both sides have 26 entries with the same names (section 4.1).
+
+### 5.2 What needs tools to be downloaded first
+
+Whether downloads are allowed is decided by the project owner (section 7.2).
+
+1. DevEco Studio with the OpenHarmony SDK: the official environment for compiling, checking and signing. The computer on which this document was written does not have it.
+2. An aarch64 cross toolchain and qemu-user: with them, the local machine can check whether `runtime/hue_init.c` compiles for aarch64, and `hue-init` can be tried in qemu-user. They are not the official build environment, and their results do not replace the outputs of DevEco Studio; whether qemu-user can support the ptrace features `hue-init` uses is not verified.
+3. A static checker for shell scripts (ShellCheck, for example): to check `scripts/build.sh`. Not required.
+
+### 5.3 What needs a device and signing material
+
+Decided by the project owner (section 7.3).
+
+1. A HarmonyOS computer on which a PolarisTerm build with debugging features can be installed, or on which files can be placed in the app's directory.
+2. Signing material: a signature for `hue-init` (a self-signature or a certificate); the user certificate for signing the helper program and every executable file in the image (`docs/image-spec.md:105–113`).
+3. A minimal test image laid out as the image specification requires, with at least `bin/sh`, `bin/ls` and a few more, together with its SHA-256 list.
+4. Someone to operate the device and record the results: who that is has to be decided.
+
+## 6. Suggestions for continuous integration
+
+### 6.1 Checks that can be added to `ci.yml` now
+
+None of them needs the OpenHarmony SDK; they use tools that come with `ubuntu-latest` or the Python that `ci.yml` already sets up.
+
+1. `python scripts/scan_before_commit_test.py`: the only tests the repository has, and `ci.yml` does not run them now (`.github/workflows/ci.yml:20–22`).
+2. `gcc -fsyntax-only runtime/hue_shim.c`: a syntax check of the shim. `-Wall -Wextra` can be added; at first only report them and do not let them fail the check, and decide whether to make them fatal after the two warnings in section 4.2 have been dealt with.
+3. Checks of the exit codes of `scripts/build.sh`: `bash scripts/build.sh -h` should end with 0; `bash scripts/build.sh --no-such-option` should end with 2; `bash scripts/build.sh --check` should end with 4 on the hosted runner (it has no DevEco Studio, `scripts/build.sh:76`). Today `ci.yml` runs only `--help`.
+4. A check that the documents come in pairs: every `.zh-CN.md` file under `docs/` has a file of the same name without the suffix, and the two have the same number of section headings. This needs a script of a few lines, which is a change to the program, so the maintainers decide.
+5. `git diff --check`: checks for whitespace errors. Optional.
+
+### 6.2 Checks that have to wait for a decision
+
+1. Compiling with the SDK of DevEco Studio and running `scripts/build.sh --check` in continuous integration: either the SDK is downloaded on the hosted runner (its licence, size and whether the download location is stable were not verified), or a self-hosted runner with the SDK is used. This waits for the decisions in section 7.1 and section 7.2.
+2. A compile check of `runtime/hue_init.c` with an aarch64 cross toolchain: waits for the decision on whether downloads are allowed (section 7.2).
+3. The unit tests of item 1 in section 5.1: wait for the change that splits the compilation unit.
+4. `--sign` does not belong on a hosted runner shared by many people: while the signing tool runs, other processes of the same user on the same computer can see the passwords in the process list (`scripts/build.sh:25–26`). Signing is done only on the designated build machine.
+5. Tests on a device cannot go into continuous integration. The description of a pull request can be required to state on which device what was run; `.github/PULL_REQUEST_TEMPLATE.md` already has a "How it was tested" section.
+
+## 7. Matters that need a decision or coordination
+
+### 7.1 Which computer does the build and the signing
+
+Decided by the project owner; coordinated by the dispatcher.
+
+- Background: `scripts/build.sh` accepts only the OpenHarmony SDK that comes with DevEco Studio (`scripts/build.sh:67–76`). The computer on which this document was written is an x86_64 Ubuntu machine without it, so `scripts/build.sh` and `--check` both end with exit code 4 (section 1.3). Continuous integration does not compile either (`.github/workflows/ci.yml:17–19`). The script was not run on a computer with DevEco Studio while this document was written, and this document has no run of it to quote.
+- Options:
+  - A. Designate a Windows computer with DevEco Studio to do the build, the checks and the signing, and hand the outputs together with `dist/SHA256SUMS` to testing.
+  - B. Install DevEco Studio on the Ubuntu machine used now. Whether it has a Linux version was not verified; whether the signing material is also kept on this machine has to be decided separately.
+  - C. Install the SDK on the continuous integration runner and build automatically on every commit, without signing.
+- Recommendation: A. The signing material is kept only on that computer (`docs/build.md:97` asks for signing to be done on one's own development machine). A and C can be adopted together.
+- Impact of leaving it undecided: without outputs, none of the cases in section 3 that run on a device can start; the success path of `scripts/build.sh` and the checks of `--check` have not been verified by anyone.
+
+### 7.2 Whether downloading a cross toolchain is allowed
+
+Decided by the project owner.
+
+- Background: the local machine has only gcc. With an aarch64 cross toolchain installed, the local machine can check whether `runtime/hue_init.c` compiles for aarch64, and `hue-init` can be tried in qemu-user. Today `runtime/hue_init.c` cannot even be syntax-checked on the local machine (section 4.1), and continuous integration does not compile.
+- Options:
+  - A. No downloads. Compile problems in `runtime/hue_init.c` are found only once a computer with DevEco Studio is used.
+  - B. Allow installing the aarch64 toolchain and qemu-user that come with the distribution, on the continuous integration runner or on the local machine. They target glibc, not the target platform, and are used only to find compile errors and to try running the program roughly.
+  - C. Look for an aarch64 toolchain that targets musl. It is closer to the target, but its source has to be reviewed separately.
+- Recommendation: B, as a low-cost smoke check, with the result marked as not being the official build.
+- Impact of leaving it undecided: compile errors that appear only with the aarch64 or musl headers cannot be found by any check today, and continuous integration covers `runtime/hue_init.c` not at all.
+
+### 7.3 How the device and the signing material are arranged
+
+Decided by the project owner.
+
+- Background: tests on the device need a signed `hue-init` (`docs/build.md:62–66`), an image laid out as the image specification requires, and helper programs written for the tests; every executable file in the image has to be signed with the user certificate (`docs/image-spec.md:105–113`). Whether a self-signed `hue-init` can run on the device is not stated by the documents (`docs/build.md:98`: the script does not check this); not verified.
+- Options:
+  - A. Designate a test device and a person who keeps the signing material and signs the programs used for testing on the build machine.
+  - B. Use only a self-signed `hue-init` and first find out whether it can run on the device. Without a signature the helper programs cannot be used, so the cases S-03, C-03, C-06, C-07, G-16, G-17 and W-01 to W-03 cannot be done.
+  - C. Move the tests on the device to the integration stage with PolarisTerm as a whole, done by the people responsible for PolarisTerm.
+- Recommendation: first take the first step of B and find out whether a self-signed `hue-init` can run on the device; then proceed with A.
+- Impact of leaving it undecided: the core behaviour of `hue-init` — path translation, exit codes, signals and child processes — exists today only as documents and conclusions derived from the code, without any record of having been run; none of the cases marked "needs a device and a signature" in section 3 can start.
+
+### 7.4 Whether to do functional tests of the shim
+
+Decided by the project manager.
+
+- Background: PolarisTerm does not load the shim when it runs a task (`src/main/hue.ts:756–761`, `docs/known-limitations.zh-CN.md:54`). Today the shim has only the host-side syntax check of section 4.
+- Options:
+  - A. No functional tests; keep only the syntax check and state in the documents that the shim has not been verified by running it.
+  - B. Compile the shim with gcc on the local machine and test it on glibc with `LD_PRELOAD`. No download is needed; but the results do not carry over to musl, which has to be stated separately.
+  - C. Wait for a device and signing material and do it on the device.
+- Recommendation: A; arrange B or C when PolarisTerm uses the shim again. The problem at line 325 in section 4.2 is handed to development.
+- Impact of leaving it undecided: it does not affect the tests of `hue-init`; the testing effort does not know whether to invest in the shim.
+
+### 7.5 Whether to agree to split off the pure functions for unit tests
+
+Decided by the project manager and development.
+
+- Background: item 1 of section 5.1. After the split, the 58 cases whose location is "local machine (fixture)" can run automatically on the local machine and in continuous integration; today they can only be checked with a fixture that is not in the repository.
+- Options:
+  - A. Schedule a change that only splits the code and does not change the behaviour, and add the unit tests at the same time.
+  - B. Do not split; keep relying on the documents and manual checks.
+- Recommendation: A. The split does not change the behaviour, so it can be checked line by line against the existing documents.
+- Impact of leaving it undecided: future changes to the path translation rules have no automatic check and can only be checked by hand by redoing the checks of these 58 cases.
+
+## 8. What was not verified
+
+- The whole behaviour of `hue-init` on HarmonyOS: whether `PTRACE_TRACEME` succeeds in an app process, whether the kernel of the device supports `PTRACE_GET_SYSCALL_INFO`, whether automatically traced child processes inherit `PTRACE_O_EXITKILL`, and whether a child created with `vfork` is traced automatically. For the cases in section 3 whose location is the device, the expected results are derived from the code and the documents.
+- Whether a self-signed `hue-init` can run on the device (`docs/build.md:98`).
+- Whether the device has a physical `/bin/sh` and `/usr/bin`, and what `execvp` actually finds on the device when `hue-init` runs a command.
+- Whether the physical `/tmp` on the device can be written (this affects the results of Y-03 and Y-04).
+- Whether qemu-user can run the ptrace features `hue-init` depends on.
+- Whether an aarch64 cross toolchain (targeting glibc or musl) can compile `runtime/hue_init.c`; whether DevEco Studio has a Linux version.
+- All the results of `scripts/build.sh` on the build machine: the output when it succeeds, the results of each check of `--check`, self-signing and certificate signing with `--sign`, and whether two builds on the same computer give the same SHA-256.
+- The actual result on the target platform of the problem at line 325 in section 4.2; the behaviour of the shim on musl.
+- Which system calls the tools in an image actually issue (this affects the judgement in Y-02 and Y-06).
+- The results of the scan script with Python 3.12, which continuous integration uses (the local machine has 3.14.4).
+- The path translation table in section 4 of `docs/image-spec.md` and the rules in `runtime/hue_init.c` are not quite the same (for example `/etc`: the specification says pass through or image, the code passes through; other paths: the specification says pass through, the code translates them to the image root directory). The test cases in section 3.3 follow the code; whether the two documents should be brought in line is for the maintainers to decide.
+
+## 9. Current behaviour seen while checking
+
+The following is current behaviour that was seen while checking the test cases and that does not quite agree with the documents or is unexpected. They are not necessarily defects; whether to change them is for development and the project manager to decide. The test plan states the expected results according to the current code and lists them here; when something is changed, the related cases have to change with it.
+
+| ID | What happens | Basis | Related cases |
+|---|---|---|---|
+| F-01 | After `cd /`, a call to getcwd returns the empty string | `runtime/hue_init.c:237–239`, `304–305` | G-05, G-15 |
+| F-02 | When `HUE_IMAGE_ROOT` is not set, the reverse translation for `getcwd` removes the prefix from physical paths under the real HOME, while the forward translation leaves them alone; the two are not inverse | `runtime/hue_init.c:298–302`, `180–183` | G-08, G-10 |
+| F-03 | Rules 2, 3 and 7 only compare the prefix and do not look at the character after it | `runtime/hue_init.c:164`, `175`, `200` | E-19, E-21 |
+| F-04 | `.` and `..` in a path are not normalized; an input such as `/root/../…` still contains `..` after translation | `runtime/hue_init.c:187–189` | E-15, E-16 |
+| F-05 | When `HUE_IMAGE_ROOT` is not set, `$HOME_REAL/.hue/…` is translated to a physical path at the top of the file system | `runtime/hue_init.c:175–178` | E-12 |
+| F-06 | When the prefix plus the path exceeds `PATH_MAX`, the output is truncated without a report | `runtime/hue_init.c:238` | E-18 |
+| F-07 | `renameat` rewrites only the old path, and `symlinkat` rewrites no argument | `runtime/hue_init.c:368–369` | Y-03, Y-04 |
+| F-08 | System calls that take a path and are not in the table of handled calls (`fchmodat`, `utimensat`, for example) are not rewritten | `runtime/hue_init.c:361–375` | Y-06 |
+| F-09 | `SIGSTOP`, `SIGTSTP`, `SIGTTIN` and `SIGTTOU` are discarded, so a traced program cannot be stopped with these signals | `runtime/hue_init.c:477–479` | S-04 |
+| F-10 | Setting `HUE_TRACE_DEBUG` to the empty string or to `0` also turns on the log | `runtime/hue_init.c:113` | D-03 |
+| F-11 | The branch "the new path does not fit into the buffer" cannot be reached with the default values | `runtime/hue_init.c:348` | G-18 |
+| F-12 | `faccessat` of the shim passes a null pointer to `stat` | `runtime/hue_shim.c:325` | Section 4.2 |
