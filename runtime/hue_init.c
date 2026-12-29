@@ -11,6 +11,8 @@
  *       退出码是最初那个子进程的退出码；子进程被信号终止时是 128 加信号编号
  *
  * 用法：hue-init <command> [args...]
+ *       hue-init --version   向标准输出打印一行「hue-init runtime=<运行时的版本> interface=<接口的版本>」，以 0 退出；
+ *                            不读环境变量，不启动命令
  * 环境变量：
  *   HUE_IMAGE_ROOT   镜像根目录；不设置表示没有镜像（下面带 * 的规则不生效）
  *   HUE_JOB_HOME     Job 私有 HOME，/root 翻译到这里（默认 /tmp/hue-job-home）
@@ -339,10 +341,23 @@ static void handle_syscall_entry(pid_t pid, unsigned long nr,
   rewrite_path_arg(pid, (unsigned long)path_arg, args[path_arg], sp, &regs);
 }
 
+/* 运行时的版本和接口的版本，hue-init --version 把它们打印成一行。运行时的版本是仓库根目录 VERSION 文件的内容：
+ * scripts/build.sh 和 scripts/test_host.sh 用 -DHUE_VERSION="<版本号>" 传进来，没有传时是 unknown。
+ * 接口的版本是 docs/architecture.zh-CN.md 第 5.5 节列出的接口内容的版本号，现在是 1 */
+#ifndef HUE_VERSION
+#define HUE_VERSION "unknown"
+#endif
+#define HUE_INTERFACE_VERSION 1
+
 int main(int argc, char **argv) {
   if (argc < 2) {
     fprintf(stderr, "Usage: %s <command> [args...]\n", argv[0]);
     return 1;
+  }
+  /* 第一个参数是 --version：打印一行，以 0 退出。不读环境变量，不启动被跟踪的程序 */
+  if (strcmp(argv[1], "--version") == 0) {
+    printf("hue-init runtime=%s interface=%d\n", HUE_VERSION, HUE_INTERFACE_VERSION);
+    return 0;
   }
   if (load_config()) return 1;
 

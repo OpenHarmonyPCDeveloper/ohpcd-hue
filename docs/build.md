@@ -23,7 +23,7 @@ scripts/build.sh
 
 | Output | Source file | Arguments passed to `clang` (`<sysroot>` is the sysroot directory of the SDK) |
 |---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c` and `runtime/hue_path.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2` |
+| `dist/hue-init` | `runtime/hue_init.c` and `runtime/hue_path.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2 -DHUE_VERSION="<the content of the VERSION file>"` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -D__MUSL__ -O2 -fPIC -shared -ldl` |
 
 - Both outputs are AArch64 ELF files that are linked dynamically against the system `libc.so`. `hue-init` is an executable whose program interpreter is `/lib/ld-musl-aarch64.so.1`; `libhueshim.so` is a shared library.
@@ -109,6 +109,6 @@ scripts/build.sh --sign
 
 ## 6. Version and use by PolarisTerm
 
-- The version is in the `VERSION` file at the repository root.
+- The version is in the `VERSION` file at the repository root. The build script compiles it into `hue-init`: `hue-init --version` prints one line, `hue-init runtime=<version> interface=<version of the interface>` (the version of the interface is now 1), on standard output and exits with code 0; it reads no environment variables and runs no command. It is only an aid for troubleshooting; the runtime is still verified by its SHA-256.
 - PolarisTerm takes the outputs in `dist/` by version and SHA-256. The `hue-init` in the application package is the signed file; `libhueshim.so` is the unsigned one. The record file on the side of the terminal is `deps/hue.json`; it holds the version and the SHA-256 of each file, and it is read by the build script of the terminal.
 - The two outputs are not stripped and carry the identification string of the compiler and the debug information of the object files that come with the SDK, so their SHA-256 depends on the DevEco Studio used to compile them: compiling again with another DevEco Studio may give another SHA-256 even when the source files are the same. The signed file also depends on the signing tool.

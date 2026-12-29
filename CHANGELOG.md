@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hue-init --version` prints one line on standard output, `hue-init runtime=<version>
+  interface=<n>`, and exits with code 0. It does not read the environment variables and
+  does not start the traced program. `<version>` is the content of the `VERSION` file at
+  the repository root, which `scripts/build.sh` now passes to the compiler as
+  `-DHUE_VERSION="<version>"`; `<n>` is the version of the `hue-init` interface, now 1.
+  This is a compatible change on interface version 1: a command line that does not
+  start with `--version` behaves as before. `scripts/test_host.sh` compiles `hue-init`
+  for the host and checks `--version` (case V-01).
+
 ### Changed
 
 - Move `load_config`, `translate_path` and `reverse_translate` from `runtime/hue_init.c`

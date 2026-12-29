@@ -21,6 +21,8 @@
 
 命令行是 `hue-init <命令> [参数…]`。不带命令时，它在标准错误上打印用法（`Usage: <程序名> <command> [args...]`），退出码为 1。
 
+第一个参数是 `--version` 时，它不运行命令，而是向标准输出打印一行 `hue-init runtime=<运行时的版本> interface=<接口的版本>`（例如 `hue-init runtime=0.1.0 interface=1`），以 0 退出：不读环境变量，也不启动被跟踪的程序。运行时的版本是仓库根目录 `VERSION` 文件的内容，构建时由构建脚本编进程序（[构建](build.zh-CN.md)第 2 节）；接口的版本是 `hue-init` 接口的版本号，现在是 1，接口包含什么见[现状架构](architecture.zh-CN.md)第 5.5 节。
+
 1. 读环境变量（2.5 节）。有一个值放不下时，向标准错误打印一行写明变量名，以退出码 1 结束，不启动被跟踪的程序。然后 `fork`。
 2. 子进程调用 `PTRACE_TRACEME` 让父进程跟踪自己。失败时打印 `hue-init: TRACEME` 和错误原因，以 126 退出。
 3. 子进程给自己发 `SIGSTOP` 停下来，再用 `execvp` 运行命令。失败时打印 `hue-init: execvp` 和错误原因，以 127 退出。
