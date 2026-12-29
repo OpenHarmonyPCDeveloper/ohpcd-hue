@@ -310,12 +310,17 @@ static void section_3_4(void) {
              PATH_MAX - 1, ret, strlen(out));
   }
 
-  /* 现行行为（F-03）：第 2、3、7 条规则只比较前缀，不看前缀后面是什么字符。是否修改另行决定 */
-  fwd("E-19", image_root, "x/y", 0, NULL, NULL);
-  fwd("E-20", home_real, "X", 0, NULL, NULL);
-  fwd("E-21", home_real, "/usr/localx", 1, job_home, "/.hue-upper/usr/localx");
-  fwd("E-21", home_real, "/.huex", 1, image_root, "x");
-  fwd("E-21", home_real, "/.hue-img/x", 1, image_root, "-img/x");
+  /* E-19 到 E-21，按 PB-17：以 $HOME_REAL、$HOME_REAL/usr/local、$HOME_REAL/.hue、$IMAGE 开头的判断都要求前缀后面是
+   * 结尾或 /。原来的现行行为（F-03）是只比较前缀：E-19 返回 0、输出不变；E-20 返回 0、输出不变；E-21 的三个输入
+   * 依次输出 $JOB_HOME/.hue-upper/usr/localx、$IMAGE 加 x、$IMAGE-img/x */
+  char image_xy[PATH_MAX + 4], home_real_x[PATH_MAX + 4];
+  join(image_xy, sizeof image_xy, image_root, "x/y");
+  join(home_real_x, sizeof home_real_x, home_real, "X");
+  fwd("E-19", image_root, "x/y", 1, image_root, image_xy);
+  fwd("E-20", home_real, "X", 1, image_root, home_real_x);
+  fwd("E-21", home_real, "/usr/localx", 0, NULL, NULL);
+  fwd("E-21", home_real, "/.huex", 0, NULL, NULL);
+  fwd("E-21", home_real, "/.hue-img/x", 0, NULL, NULL);
 
   fwd("E-22", "", "/procx", 1, image_root, "/procx");
   fwd("E-22", "", "/libx", 1, image_root, "/libx");
@@ -343,7 +348,10 @@ static void section_3_4(void) {
   /* HUE_HOME_REAL 设成默认值以外的值：config_all 设的 home-real 就是 */
   config_all();
   fwd("E-26", home_real, "/a", 0, NULL, NULL);
-  fwd("E-26", home_real, "x", 0, NULL, NULL);
+  /* E-26 的第二个输入，按 PB-17：$HOME_REAL 后面紧跟 x 的路径与 E-20 是同一种情况，不再返回 0 */
+  char home_real_x_lower[PATH_MAX + 4];
+  join(home_real_x_lower, sizeof home_real_x_lower, home_real, "x");
+  fwd("E-26", home_real, "x", 1, image_root, home_real_x_lower);
 
   config_none();
   got_string("E-27", "HUE_JOB_HOME 的默认值", g_job_home, "/tmp/hue-job-home");

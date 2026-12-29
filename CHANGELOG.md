@@ -24,3 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that directory. Such a physical path now translates to
   `/storage/Users/currentUser/…`, and without `HUE_IMAGE_ROOT` it is left unchanged,
   which agrees with the forward translation (PB-16).
+- `translate_path` only treats a path as lying under `$HOME_REAL`,
+  `$HOME_REAL/usr/local`, `$HOME_REAL/.hue` or `$IMAGE` when the prefix is followed by
+  `/` or by the end of the path. Paths such as `$HOME_REALX` or `$IMAGEx` are no longer
+  mistaken for paths under `$HOME_REAL` or `$IMAGE` (PB-17).

@@ -43,10 +43,11 @@ int translate_path(const char *orig, char *out, size_t outsz) {
 
   size_t hl = strlen(g_home_real);
 
-  /* ~/usr/local → overlay（upper 优先/lower 镜像） */
-  if (strncmp(orig, g_home_real, hl) == 0) {
+  /* ~/usr/local → overlay（upper 优先/lower 镜像）。
+   * 前缀后面必须是结尾或 /，$HOME_REALX 这样的路径不算在 $HOME_REAL 之下（PB-17） */
+  if (strncmp(orig, g_home_real, hl) == 0 && (orig[hl] == '\0' || orig[hl] == '/')) {
     const char *rel = orig + hl;
-    if (strncmp(rel, "/usr/local", 10) == 0) {
+    if (strncmp(rel, "/usr/local", 10) == 0 && (rel[10] == '\0' || rel[10] == '/')) {
       char up[PATH_MAX], lo[PATH_MAX];
       snprintf(up, PATH_MAX, "%s%s", g_ov_upper, rel);
       /* lower=镜像 rootfs 直连（曾误拼 /storage/Users/currentUser 中间层——
@@ -57,7 +58,7 @@ int translate_path(const char *orig, char *out, size_t outsz) {
       snprintf(out, outsz, "%s%s", g_ov_upper, rel);  /* 新文件 → upper */
       return 1;
     }
-    if (strncmp(rel, "/.hue", 5) == 0) {
+    if (strncmp(rel, "/.hue", 5) == 0 && (rel[5] == '\0' || rel[5] == '/')) {
       /* ~/.hue/ 只读飞地——透传到镜像存储区 */
       snprintf(out, outsz, "%s%s", g_image_root, rel + 5);
       return 1;
@@ -81,8 +82,9 @@ int translate_path(const char *orig, char *out, size_t outsz) {
   }
 
   if (g_image_root[0]) {
-    /* 镜像根下的路径本身不重复翻译 */
-    if (strncmp(orig, g_image_root, strlen(g_image_root)) == 0) {
+    /* 镜像根下的路径本身不重复翻译（后面是结尾或 / 才算，PB-17） */
+    size_t il = strlen(g_image_root);
+    if (strncmp(orig, g_image_root, il) == 0 && (orig[il] == '\0' || orig[il] == '/')) {
       snprintf(out, outsz, "%s", orig);
       return 0;
     }
