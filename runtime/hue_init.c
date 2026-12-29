@@ -363,6 +363,7 @@ int main(int argc, char **argv) {
     PTRACE_O_TRACESYSGOOD |      /* SIGTRAP|0x80 区分 syscall stop */
     PTRACE_O_TRACEEXEC |         /* exec 后 stop */
     PTRACE_O_TRACEFORK |         /* fork 后自动 trace 子进程 */
+    PTRACE_O_TRACEVFORK |        /* vfork 后自动 trace 子进程；没有这一位时这样的子进程不被跟踪（PB-02） */
     PTRACE_O_TRACECLONE |        /* clone 后自动 trace */
     PTRACE_O_TRACEEXIT |         /* exit 前 stop */
     PTRACE_O_EXITKILL);          /* tracer 死则杀 tracee */
