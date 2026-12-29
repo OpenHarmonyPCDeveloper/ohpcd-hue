@@ -21,7 +21,7 @@ The directory conventions of an image are in section 4. How the two outputs are 
 
 The command line is `hue-init <command> [args...]`. Without a command it prints its usage (`Usage: <program name> <command> [args...]`) to standard error and exits with code 1.
 
-1. It reads the environment variables (section 2.5) and calls `fork`.
+1. It reads the environment variables (section 2.5). When one of the values does not fit, it prints one line on standard error that names the variable and exits with code 1 without starting the traced program. Then it calls `fork`.
 2. The child calls `PTRACE_TRACEME` so that the parent traces it. If that fails it prints `hue-init: TRACEME` followed by the reason and exits with code 126.
 3. The child sends itself `SIGSTOP` to stop, then runs the command with `execvp`. If that fails it prints `hue-init: execvp` followed by the reason and exits with code 127.
 4. The parent waits for the child's first stop, sets the trace options and resumes the child with `PTRACE_SYSCALL`.
@@ -117,6 +117,8 @@ The tracer reads these variables once, when it starts. The traced program is a c
 | `HUE_JOB_TMP` | `/tmp/hue-job-tmp` | The physical directory for `/tmp` |
 | `HUE_HOME_REAL` | `/storage/Users/currentUser` | The real HOME on the device |
 | `HUE_TRACE_DEBUG` | Off | An empty string or `0` also turns it off; other values turn it on. When it is on, the tracer prints a line starting with `[hue]` to standard error for every path it rewrites, for every reverse translation of `getcwd`, and when writing the scratch area or setting the registers fails |
+
+The values of the first four variables have upper limits: the values of `HUE_IMAGE_ROOT`, `HUE_JOB_TMP` and `HUE_HOME_REAL` may be at most 4095 bytes long, and the value of `HUE_JOB_HOME` at most 4084 bytes (`/.hue-upper` has to fit after it). When a value does not fit, the tracer prints one line on standard error, `[hue] <variable name> is too long, not started` (one line for each variable that does not fit, whether or not `HUE_TRACE_DEBUG` is on), and exits with code 1 without starting the traced program.
 
 ## 3. The shim (`libhueshim.so`)
 
