@@ -7,7 +7,7 @@
 #                                    未签名的两个产物照常保留，写 dist/SHA256SUMS
 #
 # 产物（都在 dist/）：
-#   hue-init         路径转换跟踪器（runtime/hue_init.c），可执行文件，未签名
+#   hue-init         路径转换跟踪器（runtime/hue_init.c、runtime/hue_path.c），可执行文件，未签名
 #   libhueshim.so    LD_PRELOAD 垫片（runtime/hue_shim.c），共享库，不单独签名
 #   hue-init.signed  hue-init 签名后的那一份，只有 --sign 才生成；打进安装包的是这一份
 #   SHA256SUMS       dist/ 里各个产物的 SHA-256，每行「哈希  文件名」；在 dist/ 里运行 sha256sum -c SHA256SUMS 核对
@@ -188,12 +188,17 @@ check_outputs() {  # check_outputs <目录>
 }
 
 # ---- 编译 ----------------------------------------------------------------------
-compile() {  # compile <源文件> <输出文件> <其余编译参数…>
-  local src="$1" out="$2"
-  shift 2
+compile() {  # compile <输出文件> <其余编译参数…> -- <源文件>…
+  local out="$1"
+  shift
+  local flags=()
+  while [ "$1" != -- ]; do flags+=("$1"); shift; done
+  shift  # 去掉 --，剩下的参数都是源文件
+  local srcs=()
+  for src in "$@"; do srcs+=("$(to_tool "$src")"); done
   echo "==> 编译 ${out##*/}（aarch64-linux-ohos）"
-  ( cd "$work" && "$cc" --target=aarch64-linux-ohos --sysroot="$(to_tool "$sdk/native/sysroot")" "$@" -o "$(to_tool "$out")" "$(to_tool "$src")" ) \
-    || die "编译 ${src##*/} 失败，编译器的输出见上" 1
+  ( cd "$work" && "$cc" --target=aarch64-linux-ohos --sysroot="$(to_tool "$sdk/native/sysroot")" "${flags[@]}" -o "$(to_tool "$out")" "${srcs[@]}" ) \
+    || die "编译 ${out##*/} 失败，编译器的输出见上" 1
 }
 
 # ---- 签名 ----------------------------------------------------------------------
@@ -267,8 +272,8 @@ case "$mode" in
     work="$(mktemp -d "${TMPDIR:-/tmp}/ohpcd-hue-build.XXXXXX")" || die "建不了临时目录" 1
     trap 'rm -rf "$work"' EXIT
 
-    compile "$root/runtime/hue_init.c" "$work/hue-init" -O2
-    compile "$root/runtime/hue_shim.c" "$work/libhueshim.so" -D__MUSL__ -O2 -fPIC -shared -ldl
+    compile "$work/hue-init" -O2 -- "$root/runtime/hue_init.c" "$root/runtime/hue_path.c"
+    compile "$work/libhueshim.so" -D__MUSL__ -O2 -fPIC -shared -ldl -- "$root/runtime/hue_shim.c"
     check_outputs "$work" || die "刚编译出的产物不符合预期，dist/ 没有改动" 1
 
     # 这次要放进 dist/ 的文件

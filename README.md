@@ -51,7 +51,7 @@ cache and from a download have to have the recorded SHA-256.
 
 | Path | Content |
 |---|---|
-| [`runtime/`](runtime/) | The two source files |
+| [`runtime/`](runtime/) | The three C source files and one header file |
 | [`scripts/build.sh`](scripts/build.sh) | Build, check and sign |
 | [`docs/`](docs/) | Documentation |
 | [`VERSION`](VERSION) | Version of the repository |

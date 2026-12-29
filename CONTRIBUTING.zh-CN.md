@@ -20,7 +20,7 @@ scripts/build.sh --sign
 python scripts/scan_before_commit.py
 ```
 
-- `scripts/build.sh` 编译 `runtime/` 下的两个源文件，核对结果并写出 `dist/SHA256SUMS`。`--check` 只核对 `dist/` 里已有的文件。`--sign` 另外给 `hue-init` 签名，它读取的证书变量列在[构建文档](docs/build.zh-CN.md)里。
+- `scripts/build.sh` 编译 `runtime/` 下的三个源文件，核对结果并写出 `dist/SHA256SUMS`。`--check` 只核对 `dist/` 里已有的文件。`--sign` 另外给 `hue-init` 签名，它读取的证书变量列在[构建文档](docs/build.zh-CN.md)里。
 - 签名工具只接受命令行参数形式的密钥库口令和密钥口令。签名要在自己的开发机上做，不要在多人同时使用的机器上做。
 - `scripts/scan_before_commit.py` 扫描将要提交的文件，发现凭据、带具体取值的令牌或口令赋值、内部地址、个人路径或不该入库的文件名时，以退出码 1 结束。它只输出 `路径:行号 [类别]`，类别清单写在脚本开头。持续集成用 `--all` 扫描全部被跟踪的文件。
 - 一行里带有标记 `scan-allow` 时，「赋值」「内部地址」「个人路径」三类不再报告。这个标记用在注释里的示例或工具里的模式上；它不能跳过「凭据」「文档里的口令」「不该入库的文件名」三类。

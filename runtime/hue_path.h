@@ -1,0 +1,34 @@
+/* hue_path — hue-init 的路径转换部分（runtime/hue_path.c）对外提供的函数和配置。
+ * runtime/hue_init.c 和 tests/test_hue_path.c 通过这个头文件使用它们。
+ *
+ * 配置由 load_config 从环境变量读入，保存在下面的全局变量里：
+ *   HUE_IMAGE_ROOT   镜像根目录；不设置表示没有镜像（g_image_root 是空串）
+ *   HUE_JOB_HOME     Job 私有 HOME，/root 翻译到这里（默认 /tmp/hue-job-home）
+ *   HUE_JOB_TMP      Job 私有 /tmp 物理路径（默认 /tmp/hue-job-tmp）
+ *   HUE_HOME_REAL    真实 HOME 路径（默认 /storage/Users/currentUser）
+ *   HUE_TRACE_DEBUG  设置后打开日志（g_debug 为 1；只看这个变量有没有设置）
+ */
+#ifndef HUE_PATH_H
+#define HUE_PATH_H
+
+#include <limits.h>
+#include <stddef.h>
+
+extern char g_image_root[PATH_MAX];   /* 镜像路径 */
+extern char g_job_home[PATH_MAX];     /* Job 私有 HOME */
+extern char g_job_tmp[PATH_MAX];      /* Job /tmp 物理路径 */
+extern char g_home_real[PATH_MAX];    /* 真实 HOME */
+extern char g_ov_upper[PATH_MAX];     /* overlay upper 路径：$HUE_JOB_HOME/.hue-upper */
+extern int  g_debug;                  /* HUE_TRACE_DEBUG 是否设置 */
+
+/* 把上面几个环境变量的值读进全局变量 */
+void load_config(void);
+
+/* 正向翻译：容器视角的路径 orig 翻译成物理路径，写进 out。返回 1 表示有改写，0 表示不改写（out 里是原路径）。
+ * 规则见 runtime/hue_init.c 文件开头的说明。 */
+int translate_path(const char *orig, char *out, size_t outsz);
+
+/* 反向翻译（getcwd 返回时用）：物理路径 phys 翻译回容器视角的路径，写进 out。返回 1 表示有改写，0 表示不改写。 */
+int reverse_translate(const char *phys, char *out, size_t outsz);
+
+#endif

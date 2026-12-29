@@ -39,7 +39,7 @@ PolarisTerm 把这两个文件放进它的应用安装包。PolarisTerm 的 `dep
 
 | 路径 | 内容 |
 |---|---|
-| [`runtime/`](runtime/) | 两个源文件 |
+| [`runtime/`](runtime/) | 三个 C 源文件和一个头文件 |
 | [`scripts/build.sh`](scripts/build.sh) | 构建、核对和签名 |
 | [`docs/`](docs/) | 文档 |
 | [`VERSION`](VERSION) | 仓库的版本号 |
