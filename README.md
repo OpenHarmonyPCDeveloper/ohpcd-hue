@@ -46,7 +46,7 @@ cache and from a download have to have the recorded SHA-256.
 | [docs/build.md](docs/build.md) | Requirements, build, check, sign | English, [简体中文](docs/build.zh-CN.md) |
 | [docs/how-it-works.md](docs/how-it-works.md) | Translation rules, system calls, interposed functions, directory conventions of an image | English, [简体中文](docs/how-it-works.zh-CN.md) |
 | [docs/image-spec.md](docs/image-spec.md) | Platform constraints, image format, build flow | English, [简体中文](docs/image-spec.zh-CN.md) |
-| [docs/architecture.md](docs/architecture.md) | What the runtime consists of, how it runs, its agreements with PolarisTerm, and its known limits | English, [简体中文](docs/architecture.zh-CN.md) |
+| [docs/architecture.md](docs/architecture.md) | What the runtime consists of, how it runs, its agreements with PolarisTerm, its known limits, and the layering options, effort and migration paths for the engine logic | English, [简体中文](docs/architecture.zh-CN.md) |
 | [docs/testing.md](docs/testing.md) | Test plan: the checks that exist, the test cases, suggestions for continuous integration | English, [简体中文](docs/testing.zh-CN.md) |
 | [docs/requirements.md](docs/requirements.md) | Product description and requirements of HUE | English, [简体中文](docs/requirements.zh-CN.md) |
 | [docs/ci-flow.md](docs/ci-flow.md) | The complete flow for using HUE in continuous integration: the target-state flow and the interface contract on the HUE side (a design draft, not implemented yet) | English, [简体中文](docs/ci-flow.zh-CN.md) |
