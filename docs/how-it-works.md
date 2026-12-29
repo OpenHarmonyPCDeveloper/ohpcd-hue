@@ -62,7 +62,7 @@ The numbers of `linkat` (37) and `truncate` (45) are defined in the source; no r
 ### 2.3 How an argument is rewritten
 
 - At every system call stop the tracer first uses `PTRACE_GET_SYSCALL_INFO` to find out whether the call was entered or returned. When it does not report an entry, a table that flips on every such stop, kept per process (up to 64 entries), decides whether the stop is handled as an entry.
-- On an entry it reads the string the path argument points to. Only absolute paths that start with `/` are translated; relative paths are left alone.
+- On an entry it reads the string the path argument points to. Only absolute paths that start with `/` are translated; relative paths are left alone. When no terminating null character is found within `PATH_MAX` (4096) bytes, the path is not rewritten and one line is printed on standard error (section 2.4).
 - The translated path does not overwrite the original string. It is written to a scratch area on the stack of the traced process (stack pointer minus 64 KiB, rounded down to a multiple of 8), and the argument register is set to the address of the scratch area. When the scratch area cannot be written, the original path is kept.
 - On a return the only handling is for `getcwd`: the physical path the kernel wrote into the buffer is translated back to the form the program uses (section 2.4). The path is written back only when the new path, including the terminating null character, is not longer than the length returned by the system call; the return value is then set to the length of the new path plus 1. Otherwise the physical path is kept.
 
@@ -77,14 +77,16 @@ Signals that come with a stop:
 
 ### 2.4 Translation rules
 
-`translate_path` applies the following checks in order and stops at the first one that matches. In the table `$IMAGE`, `$JOB_HOME`, `$JOB_TMP` and `$HOME_REAL` are the values of `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP` and `HUE_HOME_REAL`; the upper directory is `$JOB_HOME/.hue-upper`.
+Before the rules are matched, `translate_path` normalises the path once; it then applies the following checks in order and stops at the first one that matches. The normalisation does only three things that cannot change which file a path refers to: it removes the component `.` (`/./root` becomes `/root`); it merges consecutive slashes into one (`//bin/sh` becomes `/bin/sh`); and it removes a `..` that directly follows the root (`/../root` becomes `/root`). All other occurrences of `..` stay as they are and are resolved by the kernel against physical directories; a trailing slash is kept.
+
+In the table `$IMAGE`, `$JOB_HOME`, `$JOB_TMP` and `$HOME_REAL` are the values of `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP` and `HUE_HOME_REAL`; the upper directory is `$JOB_HOME/.hue-upper`. "Starts with `$HOME_REAL`" means the normalised path equals `$HOME_REAL` or starts with `$HOME_REAL` followed by `/`; a path where other characters follow the prefix (for example `$HOME_REALX/a`) does not count. "The rest starts with `/usr/local`" is meant in the same way. "`HUE_IMAGE_ROOT` is set" means its value is not empty: when it is not set, or set to an empty string, there is no image.
 
 | Order | Condition | Result |
 |---|---|---|
 | 1 | The path does not start with `/` | Unchanged |
-| 2 | The path starts with `$HOME_REAL`, and the rest starts with `/usr/local` | The same path in the upper directory, when it exists; otherwise the same path under `$IMAGE`, when that exists; otherwise the path in the upper directory (a new file goes to the upper directory) |
-| 3 | The path starts with `$HOME_REAL`, and the rest starts with `/.hue` | `$IMAGE` followed by the part after `/.hue` |
-| 4 | The path starts with `$HOME_REAL`, any other case | Unchanged |
+| 2 | The path starts with `$HOME_REAL`, and the rest starts with `/usr/local` | The same path in the upper directory, when it exists; otherwise, when `HUE_IMAGE_ROOT` is set, the same path under `$IMAGE`, when that exists; otherwise the path in the upper directory (a new file goes to the upper directory) |
+| 3 | The path starts with `$HOME_REAL`, the rest starts with `/.hue`, and `HUE_IMAGE_ROOT` is set | `$IMAGE` followed by the part after `/.hue` |
+| 4 | The path starts with `$HOME_REAL`, any other case (including a rest that starts with `/.hue` when `HUE_IMAGE_ROOT` is empty) | Unchanged |
 | 5 | The path is `/root`, or starts with `/root/` | `$JOB_HOME` followed by the part after `/root` |
 | 6 | The path is `/tmp`, or starts with `/tmp/` | `$JOB_TMP` followed by the part after `/tmp` |
 | 7 | `HUE_IMAGE_ROOT` is set and the path starts with `$IMAGE` | Unchanged |
@@ -93,14 +95,15 @@ Signals that come with a stop:
 | 10 | `HUE_IMAGE_ROOT` is set, any other case | `$IMAGE` followed by the path (`/` itself is translated to `$IMAGE`) |
 | 11 | Any other case | Unchanged |
 
+When the translated path, including its terminating null character, does not fit in the buffer of `PATH_MAX` bytes, it is neither truncated nor rewritten: `translate_path` reports "not rewritten", outputs the original path and prints one line on standard error (whether or not `HUE_TRACE_DEBUG` is on). When a path is not rewritten, the kernel is given the original path, not the normalised one.
+
 The reverse translation for `getcwd` (`reverse_translate`) applies these checks in order:
 
 | Condition | Result |
 |---|---|
 | Starts with `$JOB_HOME`, followed by the end or `/` | `/root` followed by the part after `$JOB_HOME` |
 | Starts with `$JOB_TMP`, followed by the end or `/` | `/tmp` followed by the part after `$JOB_TMP` |
-| Starts with `$IMAGE/storage/Users/currentUser`, followed by the end or `/` | The part after that prefix |
-| Starts with `$IMAGE`, followed by the end or `/` | The part after `$IMAGE` |
+| `HUE_IMAGE_ROOT` is set, and the path starts with `$IMAGE`, followed by the end or `/` | The part after `$IMAGE`; when nothing is left (after `cd /`), `/` |
 | Any other case | Unchanged |
 
 ### 2.5 Environment variables
@@ -109,11 +112,11 @@ The tracer reads these variables once, when it starts. The traced program is a c
 
 | Variable | When not set | Use |
 |---|---|---|
-| `HUE_IMAGE_ROOT` | Empty, which means there is no image | The root directory of the image. When it is empty, rules 7, 8 and 10 do not apply |
+| `HUE_IMAGE_ROOT` | Empty, which means there is no image | The root directory of the image. When it is empty, rule 2 does not look for the same path under `$IMAGE`, and rules 3, 7, 8 and 10 do not apply |
 | `HUE_JOB_HOME` | `/tmp/hue-job-home` | The private HOME of the job; `/root` is translated to it. Its subdirectory `.hue-upper` is the upper directory |
 | `HUE_JOB_TMP` | `/tmp/hue-job-tmp` | The physical directory for `/tmp` |
 | `HUE_HOME_REAL` | `/storage/Users/currentUser` | The real HOME on the device |
-| `HUE_TRACE_DEBUG` | Off | When set, the tracer prints a line starting with `[hue]` to standard error for every path it rewrites, for every reverse translation of `getcwd`, and when writing the scratch area or setting the registers fails |
+| `HUE_TRACE_DEBUG` | Off | An empty string or `0` also turns it off; other values turn it on. When it is on, the tracer prints a line starting with `[hue]` to standard error for every path it rewrites, for every reverse translation of `getcwd`, and when writing the scratch area or setting the registers fails |
 
 ## 3. The shim (`libhueshim.so`)
 
@@ -202,7 +205,7 @@ The tracer translates the paths a program uses to locations under the root direc
 How the tracer uses these directories (section 2.4):
 
 - `/bin/…`, `/usr/bin/…`, `/usr/local/…`, and every path outside the system directories listed in rule 9 of section 2.4, are translated to a location under the image root.
-- `$HOME_REAL/.hue/…` is translated to a location under the image root.
+- When `HUE_IMAGE_ROOT` is set, `$HOME_REAL/.hue/…` is translated to a location under the image root.
 - `$HOME_REAL/usr/local/…` is served by the two layers: the upper directory of the job first, then the image.
 
 The complete directory structure, where images are stored on the device, the signing flow and the image build flow are in the [image specification](image-spec.md).
