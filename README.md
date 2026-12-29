@@ -61,7 +61,7 @@ cache and from a download have to have the recorded SHA-256.
 | [`runtime/hue_path.h`](runtime/hue_path.h) | Its header file |
 | [`scripts/build.sh`](scripts/build.sh) | Build, check and sign |
 | [`scripts/test_host.sh`](scripts/test_host.sh) | Host-side unit tests and syntax checks; needs only gcc |
-| [`tests/`](tests/) | The host-side unit tests (`tests/test_hue_path.c`) and the stub header used for the syntax check of `hue-init` |
+| [`tests/`](tests/) | The host-side unit tests (`tests/test_hue_path.c`), the stub header used for the syntax check of `hue-init`, and `tests/helper/hue-test-helper.c`: the source of a helper program for tests on a device. It compiles with gcc on the host; compiling it with the SDK, signing it and running it on a device wait for the build machine and a device |
 | [`docs/`](docs/) | Documentation |
 | [`VERSION`](VERSION) | Version of the repository |
 
