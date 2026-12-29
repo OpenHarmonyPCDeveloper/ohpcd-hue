@@ -4,7 +4,7 @@
 
 本文为[现状架构](architecture.zh-CN.md)第 7.2 节列出的缺陷和限制、第 2.3 节指出的 `PTRACE_GET_SYSCALL_INFO` 调用问题，以及[测试方案](testing.zh-CN.md)第 9 节列出的现行行为 F-01 到 F-12 写修复方案，供开发在构建机确定之后实施。本文只写方案，不改程序：没有构建，也没有在设备上运行。
 
-**依据的版本和行号。** 本仓库提交 `8ee8462`。文中「行号」都指这个提交里的行号：`runtime/hue_init.c`（跟踪部分）的行号简写为 `H:行号`；`runtime/hue_path.c`（路径转换部分，`load_config`、`translate_path`、`reverse_translate` 在这里）的行号简写为 `P:行号`；`runtime/hue_shim.c` 的行号写作 `S:行号`。本文初版依据 `f211261`，当时路径转换的三个函数还在 `runtime/hue_init.c` 里；拆分（批次 0）和批次 1 实施之后，行号已按 `8ee8462` 重新对照，涉及这三个函数的依据改写成 `P:行号`。第 2 节的问题清单描述的是发现问题时的情况；已经实施的各项，表中和第 3 节相应各节都标有「已实施」。
+**依据的版本和行号。** 本仓库提交 `8ee8462`。文中「行号」都指这个提交里的行号：`runtime/hue_init.c`（跟踪部分）的行号简写为 `H:行号`；`runtime/hue_path.c`（路径转换部分，`load_config`、`translate_path`、`reverse_translate` 在这里）的行号简写为 `P:行号`；`runtime/hue_shim.c` 的行号写作 `S:行号`。本文初版依据 `f211261`，当时路径转换的三个函数还在 `runtime/hue_init.c` 里；拆分（批次 0）和批次 1 实施之后，行号已按 `8ee8462` 重新对照，涉及这三个函数的依据改写成 `P:行号`。`.github/workflows/ci.yml` 在 `8ee8462` 之后改过（第五波），文中它的行号按 `3bc8be7`。第 2 节的问题清单描述的是发现问题时的情况；已经实施的各项，表中和第 3 节相应各节都标有「已实施」。
 
 **没有在设备上核实。** 这台电脑没有构建机和设备，`hue-init` 在这台电脑上连编译都不能（x86_64 的头文件里没有 `struct user_pt_regs`）。为了少靠推断，本文用四个小程序在这台电脑（x86_64，Linux 内核 7.0，glibc）上复现了**内核一侧**的行为：`PTRACE_GET_SYSCALL_INFO` 的返回值和写入范围、`vfork` 和 `posix_spawn` 的子进程是否被自动跟踪、栈指针之下 64 KiB 的地址落在哪个映射里、`read_string` 读取中途失败时返回什么。ptrace 接口和内核的判断逻辑与处理器架构无关，但设备内核的版本和配置没有核实。四个程序的源文件见附录 A。
 
@@ -32,7 +32,7 @@
 
 ## 2. 问题清单
 
-把现状架构 7.2 节的 13 条、2.3 节的问题和测试方案第 9 节的 F-01 到 F-12 合并后共 22 项，再加上批次 1 实施之后开发岗位反馈的 PB-23，共 23 项。多项来源指向同一件事时合并成一行。
+把现状架构 7.2 节的 13 条、2.3 节的问题和测试方案第 9 节的 F-01 到 F-12 合并后共 22 项；再加上批次 1 实施之后开发岗位反馈的 PB-23，和第五波之后开发岗位报告的 PB-24，共 24 项。多项来源指向同一件事时合并成一行。
 
 | 编号 | 问题 | 来源 | 定性 | 严重程度 | 影响 | 依据 | 本机能否复现 |
 |---|---|---|---|---|---|---|---|
@@ -49,7 +49,7 @@
 | PB-11 | `hue-init` 缺失时，任务不经翻译直接运行 | 架构 7.2 第 10 条 | 缺陷（在 PolarisTerm 一侧） | 中 | 任务看起来正常结束，实际用的是设备的 shell 和文件。终端会话在同一情况下会报错，两者不一致 | `polaristerm/src/main/hue.ts:752-753`、`781-784`、`836` | 不能：在 PolarisTerm 一侧 |
 | PB-12 | 路径过长时被截断，没有报告（已实施：3.5） | 架构 7.2 第 11 条；测试 F-06 | 缺陷 | 低 | 超过 4095 字节的路径先截断再翻译，输出可能指向另一个名字相近的路径 | `H:101-116`、`144`；`P:56-59` | 能（夹具：E-18） |
 | PB-13 | 只支持 AArch64 | 架构 7.2 第 12 条 | 限制（设计如此） | 低 | 其他架构上不能运行；支持范围要写进文档 | `H:45`、`55`、`80-93` | 不适用 |
-| PB-14 | 持续集成不编译；宿主侧的测试只覆盖路径转换部分 | 架构 7.2 第 13 条 | 缺陷（流程） | 中 | 对程序的改动没有任何自动检查 | `.github/workflows/ci.yml:17-22` | 纯函数部分能：单元测试在本机运行（`scripts/test_host.sh`） |
+| PB-14 | 持续集成不编译；宿主侧的测试只覆盖路径转换部分（持续集成的宿主侧检查已实施：3.12） | 架构 7.2 第 13 条 | 缺陷（流程） | 中 | 发现时（第五波之前）：对程序的改动没有任何自动检查。现在只剩跟踪部分：对 `runtime/hue_init.c` 的改动只有语法检查，没有编译，也没有运行 | `.github/workflows/ci.yml:20-32`（第五波之前只有 20-22 行的三条命令） | 纯函数部分能：单元测试在本机和持续集成里运行（`scripts/test_host.sh`） |
 | PB-15 | `cd /` 之后 `getcwd` 得到空字符串（已实施：3.1） | 测试 F-01 | 缺陷 | 中 | `pwd` 输出一个空行；用 `getcwd` 的结果拼接路径的程序得到错误的路径 | `P:186-187`、`206-209` | 能（夹具：G-05） |
 | PB-16 | `getcwd` 反向翻译的第 3 条没有对应的正向规则，两边不互逆（已实施：3.2） | 测试 F-02 | 缺陷 | 低 | 没有设置 `HUE_IMAGE_ROOT` 时，真实主目录之下的物理路径被去掉前缀；设置了的时候，`$IMAGE/storage/Users/currentUser/…` 变成 `/…` | `P:204-209` | 能（夹具：G-03、G-08、G-10） |
 | PB-17 | 第 2、3、7 条规则只比较前缀，不看前缀后面是什么字符（已实施：3.3） | 测试 F-03 | 缺陷 | 低 | `$HOME_REAL` 后面紧跟别的字符的路径被当作在 `$HOME_REAL` 之下；`$IMAGE` 同样 | `P:112`、`114`、`129`、`152` | 能（夹具：E-19、E-20、E-21、E-26） |
@@ -59,10 +59,11 @@
 | PB-21 | 「新路径放不进缓冲区」的分支，用默认值时走不到 | 测试 F-11 | 符合预期（测试性） | 低 | 这个分支从来没有被执行过 | `H:225` | 不能 |
 | PB-22 | 垫片的 `faccessat` 把空指针传给 `stat` | 测试 F-12 | 缺陷（垫片不参与运行） | 低 | 不影响任务：PolarisTerm 运行任务时不加载垫片 | `S:325` | 能：本机 gcc 编译时有警告 |
 | PB-23 | `read_string` 在读取路径中途失败时返回已读到的字节数，缓冲区里其余部分没有结尾的空字符 | 开发岗位实施批次 1 后的反馈 | 缺陷 | 低 | 路径参数的字符串跨进被跟踪进程读不到的内存时，跟踪器把「已读到的部分加上缓冲区里未初始化的内容」当作路径去翻译和改写，系统调用可能作用在一个名字里带着随机字节的文件上，而不是以 `EFAULT` 失败；未初始化的内容里如果有 `..`，翻译后的路径可能越过任务目录（理论上） | `H:101-116`（106 行 `break`，113 行只在缓冲区最后一字节写空字符，115 行返回已读字节数）；调用方 `H:144-149`、`222` | 能（探针 A.4） |
+| PB-24 | 读配置时，放不下的值被静默截断：四个环境变量的值超过 4095 个字节时只读进前 4095 个字节，`HUE_JOB_HOME` 超过 4084 个字节时上层目录的结尾被截掉；没有任何报告，程序拿着错误的路径继续运行 | 开发岗位第五波之后的反馈 | 缺陷 | 低 | `hue-init` 按另一个目录翻译路径：`/root`、`/tmp`、镜像根目录之下和上层目录里的路径可能落到任务目录、镜像之外的地方，或者因为翻译结果放不进缓冲区而不改写、按设备上的原路径执行。只在变量的值超过 4084 个字节时出现；PolarisTerm 给出的值由应用数据目录加几级短的目录名拼成，离这个长度很远（应用数据目录在设备上的实际路径没有核实） | `P:25-39`（27、29、31、33 行读入四个变量，35 行拼出上层目录）；`P:35` 有 `-Wformat-truncation` 警告；探针 A.5 | 能（探针 A.5） |
 
 ## 3. 不依赖待决定事项的修复
 
-本节的修复在方案上不需要 D-1 到 D-5 的任何结论。其中 3.1 到 3.6 和 3.13 只涉及 `hue_path.c` 里的纯函数，用本机的 gcc 就能验证，已经作为批次 1 实施，各节标有提交号；3.14 改的是 `runtime/hue_init.c` 里不依赖跟踪逻辑的一小段，但它的真机验证要发出路径跨过不可读内存的系统调用，与 3.10、3.11 的用例是同一类，排进批次 3；3.7 到 3.12 涉及跟踪部分，现在可以编写和评审，编译和运行要等构建机（D-1）或交叉工具链（D-2）。
+本节的修复在方案上不需要 D-1 到 D-5 的任何结论。其中 3.1 到 3.6 和 3.13 只涉及 `hue_path.c` 里的纯函数，用本机的 gcc 就能验证，已经作为批次 1 实施，各节标有提交号；3.14 改的是 `runtime/hue_init.c` 里不依赖跟踪逻辑的一小段，但它的真机验证要发出路径跨过不可读内存的系统调用，与 3.10、3.11 的用例是同一类，排进批次 3；3.15 的检查在 `hue_path.c` 里，本机用 gcc 和单元测试就能验证，它另外要改 `runtime/hue_init.c` 里调用 `load_config` 的一行，排进批次 2；3.7 到 3.11 涉及跟踪部分，现在可以编写和评审，编译和运行要等构建机（D-1）或交叉工具链（D-2）；3.12 是持续集成里的检查，宿主侧的部分已经合入，剩下的要等 D-1、D-2。
 
 ### 3.1 PB-15：`cd /` 之后 `getcwd` 得到空字符串
 
@@ -210,9 +211,10 @@
 
 ### 3.12 PB-14：编译检查和单元测试
 
-- **已经落地的。** 拆分 `hue_path.c`（批次 0）带来了 `tests/test_hue_path.c` 和 `scripts/test_host.sh`；3.1 到 3.6 和 3.13 的单元测试已经加在那里，随批次 1 合入，现在共 58 个用例、167 个输入。
+- **状态。** 部分实施：宿主侧的检查已经合入（提交 `93c1182`，合并提交 `f8836a8`）；剩下的要等 D-1、D-2（见下面「还要等的」）。
+- **已经落地的。** 拆分 `hue_path.c`（批次 0）带来了 `tests/test_hue_path.c` 和 `scripts/test_host.sh`；3.1 到 3.6 和 3.13 的单元测试已经加在那里，随批次 1 合入，现在共 58 个用例、167 个输入。第五波把宿主侧的检查加进了持续集成：`.github/workflows/ci.yml:20-32` 现在运行十条命令，不编译——构建脚本的语法检查和用法输出（`bash -n scripts/build.sh`、`bash scripts/build.sh --help`）；三条退出码核对（`-h` 应为 0、`--no-such-option` 应为 2、`--check` 在没有 DevEco Studio 的机器上应为 4）；扫描全部入库的文件（`python scripts/scan_before_commit.py --all`）；扫描脚本自己的测试（`python scripts/scan_before_commit_test.py`）；宿主侧的单元测试和 `runtime/hue_init.c` 的语法检查（`bash scripts/test_host.sh`，后者用桩头文件）；垫片的语法检查（`gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c`，警告只报告）；中英文文档配对检查（`python scripts/check_doc_pairs.py`）。这十条命令在本机（用 `python3` 代替 `python`）逐条运行，退出码都是 0；托管运行机上的结果要等推送（第 8 节）。
 - **本方案新增的单元测试。** 3.9 的进程号表；3.11 的「位置选择」可以拆成一个纯函数（输入栈的下界、栈指针、路径长度，输出地址或者「放不下」）单独测试；3.10 的「系统调用号对应哪些参数」的表也可以用一个纯函数测试；PB-21 所说的「新路径放不放得进缓冲区」的判断（`H:225`）同样拆成纯函数，用几组长度去测。
-- **还要等的。** `runtime/hue_init.c` 的编译检查要等交叉工具链（D-2）或构建机（D-1）；单元测试进持续集成要等持续集成的安排（测试方案第 6 节）。
+- **还要等的。** 两件事，都要等 D-1、D-2：（1）`runtime/hue_init.c` 的编译检查，要等交叉工具链（D-2）或构建机（D-1）；在持续集成里编译（用托管运行机上的 SDK 或交叉工具链，或者一台带 SDK 的自托管运行机）同样要等这两个决定（测试方案 6.2 节）。（2）编译之后的运行检查需要设备，不进持续集成，在有设备的机器上做（测试方案 6.2 节）。测试方案 6.1 节第 6 项建议的 `git diff --check` 没有加：持续集成检出的工作区里不带提交范围，不带范围的 `git diff --check` 什么都不检查。
 
 ### 3.13 PB-07 的第一步：不会改变语义的规范化
 
@@ -233,6 +235,33 @@
 - **行为变化。** 只在读取中途失败时有变化：路径参数从「用已读到的部分加上缓冲区里未初始化的内容去翻译和改写」变成「不改写，系统调用按原路径执行，内核多半以 `EFAULT` 拒绝」，并向标准错误打印一行日志。正常的路径、路径过长（3.5）的处理不变。
 - **验证。** 本机：探针 A.4 在这台电脑上复现了现行行为（返回 8，缓冲区第 8 字节起没有被写入）；修改后用同一个探针核对返回负值。`scripts/test_host.sh` 的语法检查照常通过。真机：辅助程序把一个没有结尾空字符的路径放在一页的末尾，下一页不映射，用它发出 `openat`；预期不改写、标准错误有一行日志、`openat` 返回 `EFAULT`。
 - **风险。** 很低。改动只在 `read_string` 的失败分支和 `rewrite_path_arg` 的日志上，正常路径不经过这些分支。
+- **回退。** 撤回这一处改动。
+
+### 3.15 PB-24：读配置时，放不下的值被静默截断
+
+- **状态。** 未实施，排进批次 2（第 5 节）。
+- **改哪里。** `hue_path.c` 里的 `load_config`（`P:25-39`）；`runtime/hue_path.h` 里它的声明；`runtime/hue_init.c` 里调用它的那一行（`H:268`）。
+- **问题。** `load_config` 用 `snprintf` 把 `HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值读进 `PATH_MAX`（4096）个字节的缓冲区（`P:27`、`29`、`31`、`33`；缓冲区在 `P:18-21`）。值超过 4095 个字节时只写入前 4095 个字节；`snprintf` 的返回值没有被检查，也没有任何输出，程序拿着一个错误的路径继续运行。第 35 行再由 `HUE_JOB_HOME` 拼出上层目录 `g_ov_upper`（`$JOB_HOME/.hue-upper`），写进同样大小的缓冲区：`HUE_JOB_HOME` 超过 4084 个字节时拼出来的路径放不下，结尾的 `/.hue-upper` 被截掉一部分或者全部。两种情况的后果如下（本机的复现见附录 A.5）：
+
+| 情况 | `hue-init` 现在拿到的值 | 后果 |
+|---|---|---|
+| `HUE_JOB_HOME` 为 4085 到 4095 个字节 | `g_job_home` 正确；`g_ov_upper` 是「`$JOB_HOME/.hue-upper`」的前 4095 个字节：4090 个字节时是 `$JOB_HOME/.hue`，4095 个字节时就是 `$JOB_HOME` 本身 | 第 2 条规则把 `$HOME_REAL/usr/local/…` 翻译到一个错误的目录（`P:117-126`） |
+| `HUE_JOB_HOME` 为 4096 个字节及以上 | `g_job_home` 是值的前 4095 个字节，是另一个路径；`g_ov_upper` 同样被截断 | `/root` 翻译到那个路径；`/root/…` 的翻译结果放不进缓冲区，不改写，按设备上的 `/root/…` 执行（`P:140-141`，有 3.5 的那一行日志）；PolarisTerm 指定给任务的工作目录在真正的任务目录之下，不再以 `g_job_home` 开头，`getcwd` 不再把它反向翻译成 `/root/…`（`P:198-200`） |
+| `HUE_IMAGE_ROOT`、`HUE_JOB_TMP` 或 `HUE_HOME_REAL` 为 4096 个字节及以上 | 读进来的是值的前 4095 个字节，是另一个路径：可能是原来路径的某一级上级目录，也可能切在目录名中间 | 翻译和反向翻译都按截断后的前缀匹配。以 `HUE_IMAGE_ROOT` 为例：`/bin`、`/usr/bin`、`/usr/local/` 和第 10 条的「其余路径」翻译到截断后的路径之下（`P:156-164`、`186-187`），不在镜像里 |
+
+  用 `-Wall -Wextra` 编译时第 35 行有一条 `-Wformat-truncation` 警告，`scripts/test_host.sh` 每次运行都会打印它；第 27、29、31、33 行的 `snprintf` 没有警告，因为它们的参数是 `char *`，长度编译时不知道。
+
+- **怎么改。** 值放不下时不继续运行，让 `hue-init` 以明确的错误退出：
+  1. `load_config` 对每个值检查长度（用一次 `strlen`，或者像 `join_fits`（`P:42-45`）那样检查 `snprintf` 的返回值）。值连结尾的空字符放不进 `PATH_MAX` 个字节时，向标准错误打印一行，写明是哪个变量，例如 `[hue] HUE_JOB_HOME is too long, not started`。
+  2. `HUE_JOB_HOME` 另外要求加上 `/.hue-upper` 之后仍然放得下，也就是不超过 4084 个字节；不满足时同样打印一行。
+  3. `load_config` 的声明从 `void load_config(void)` 改为返回 `int`：全部放得下返回 0，否则返回非 0。`main` 在 `H:268` 检查返回值，非 0 时返回 1。这时还没有 `fork`，被跟踪的程序没有启动。退出码用 1，与「没有给出命令」和「`fork` 失败」相同，都是 `hue-init` 自己没能启动；PolarisTerm 把非 0 的退出码记为任务失败（`polaristerm/src/main/hue.ts:811-816`），那一行日志出现在任务的输出里。
+  4. 第 35 行改为检查 `snprintf` 的返回值（或者按已知的长度用 `memcpy`），`-Wformat-truncation` 警告随之消失。
+
+  没有采用「打印一行日志、按没有设置处理」：没有设置时的值是 `/tmp/hue-job-home`、`/tmp/hue-job-tmp`、`/storage/Users/currentUser` 和「没有镜像」。按它们继续运行，任务的 `HOME` 是设备上一个共用的位置，`/bin`、`/usr/…` 不再翻译进镜像，程序用的是设备上的文件；这比不启动更糟，而且只在任务的输出里留下一行日志。值放不下只会出现在手工运行或者配置错了的时候，这时需要的是一句明确的错误，不是一个看起来正常结束的任务。
+
+- **行为变化。** 值放得下时（`HUE_JOB_HOME` 不超过 4084 个字节，其余三个不超过 4095 个字节）没有任何变化。放不下时，从「截断后继续运行」变成「向标准错误打印一行，以退出码 1 结束，不启动被跟踪的程序」。PolarisTerm 给出的值由应用数据目录加几级短的目录名拼成，不会这么长（应用数据目录在设备上的实际路径没有核实，现状架构第 10 节第 10 条）。空串的值不在这一项之内：`HUE_IMAGE_ROOT` 为空表示没有镜像（现状架构 2.6 节）；另外三个变量设成空串时的表现是另一件事，没有在这一项里处理。
+- **验证。** 本机：（1）`gcc -O2 -Wall -Wextra -c runtime/hue_path.c` 不再打印 `-Wformat-truncation` 警告；（2）`scripts/test_host.sh` 通过，也不再打印这条警告；（3）它对 `runtime/hue_init.c` 的语法检查照常通过。单元测试，加在 `tests/test_hue_path.c` 里读配置的那一组（E-27 旁边）：四个变量各取 4095 个字节的值时，`load_config` 返回 0，读进来的值与设置的值相同；各取 4096 个字节时返回非 0，标准错误有一行写明变量名；`HUE_JOB_HOME` 取 4084 个字节时返回 0，`g_ov_upper` 是它加上 `/.hue-upper`；取 4085 个字节时返回非 0。E-27、D-03 用来回归。真机（随批次 2）：`HUE_JOB_HOME` 设成 4096 个字节的值，运行 `hue-init /bin/sh -c 'echo hi'`，预期退出码 1、标准错误有那一行、`echo` 没有运行；`HUE_IMAGE_ROOT` 同样核对一次；再用正常的值运行一次，确认不受影响。
+- **风险。** 很低。检查只对现在会被静默截断的值起作用，边界（4084 和 4085、4095 和 4096）由单元测试核对。`runtime/hue_init.c` 只改一处判断，用的只有 C 库，不需要为它单独安排 AArch64 的编译检查：本机 `gcc -fsyntax-only` 的语法检查已经做了名字和类型的检查，它随批次 2 在目标工具链上编译一次即可；真机上核对一次退出码和那一行日志。
 - **回退。** 撤回这一处改动。
 
 ## 4. 要等决定之后才做的修复
@@ -259,7 +288,7 @@
 
 ### 4.4 等 D-1、D-2（构建机和工具链）
 
-- 第 3 节里涉及跟踪部分的修复（3.7 到 3.11、3.14），编码和评审不需要等，编译检查和真机验证要等。
+- 第 3 节里涉及跟踪部分的修复（3.7 到 3.11、3.14），以及 3.15 在 `runtime/hue_init.c` 里的那一行和 3.12 剩下的「在持续集成里编译」，编码和评审不需要等，编译检查和真机验证要等。
 
 ### 4.5 等 D-5（怎样发布）
 
@@ -271,7 +300,8 @@
 |---|---|---|---|---|
 | 0 | 拆分出 `hue_path.c`，加上宿主侧单元测试。**已实施**，合并提交 `dc545eb` | 无 | 本机 gcc | 下一个版本 |
 | 1 | 3.1 到 3.6、3.13：七个纯函数的修复，每个修复一个提交，同时改单元测试。**已实施**：提交 `65f765f`（3.1）、`767817e`（3.2）、`f52fc9a`（3.3）、`8e4f969`（3.4）、`f8fa45c`（3.5）、`228c4f9`（3.6）、`c1801d3`（3.13），合并提交 `2905e80`；单元测试 58 个用例、167 个输入全部通过 | 批次 0 合入 | 本机 gcc，单元测试全部通过 | 下一个版本 |
-| 2 | 3.7、3.8、3.9：`PTRACE_GET_SYSCALL_INFO`、`TRACEVFORK`、进程号表；同时更新 `runtime/hue_init.c` 文件开头的说明，使它与代码一致（第 6 节） | 批次 0 合入；编码不用等决定 | AArch64 的编译检查（交叉工具链或构建机）；真机上 S-01、C-06、C-07、G-11 和新增用例；签名后的 `hue-init` | 下一个版本 |
+| 流程 | 3.12 的持续集成宿主侧检查：`.github/workflows/ci.yml` 运行十条命令（单元测试、扫描脚本的测试、垫片和 `runtime/hue_init.c` 的语法检查、`build.sh` 的退出码、文档配对检查），不编译。**已实施**：提交 `93c1182`，合并提交 `f8836a8` | 批次 0 合入（要有 `scripts/test_host.sh`）；托管运行机上要有 gcc 和 Python | 本机逐条运行退出码都是 0；托管运行机上的持续集成通过（要等推送） | 不涉及：不改程序 |
+| 2 | 3.7、3.8、3.9：`PTRACE_GET_SYSCALL_INFO`、`TRACEVFORK`、进程号表；同时更新 `runtime/hue_init.c` 文件开头的说明，使它与代码一致（第 6 节）；3.15：读配置时值放不下就让 `hue-init` 报错退出（编码和单元测试现在就能做） | 批次 0 合入；编码不用等决定 | AArch64 的编译检查（交叉工具链或构建机）；真机上 S-01、C-06、C-07、G-11 和新增用例（含 3.15 的退出码用例）；签名后的 `hue-init` | 下一个版本 |
 | 3 | 3.10、3.11 第一阶段、3.14：补齐系统调用、暂存区的位置检查和报告、`read_string` 中途失败时不改写 | 批次 2 在真机上通过 | 真机上 Y-03、Y-04、Y-06、Y-07、W-01 到 W-03 和新增用例（含 3.14 的用例）；辅助程序要用用户证书签名 | 下一个版本，或者紧跟其后的修订版本 |
 | 4 | 3.11 第二阶段：用 `mmap` 分配暂存区 | 总架构师确认（7.1）；批次 3 在真机上通过 | 真机；签名 | 再下一个版本 |
 | 5 | 4.1：`..`、符号链接、相对路径、失败代替放行 | D-3 决定为「作为安全边界」 | 真机；大量新增用例；先做可行性评估 | 另行安排 |
@@ -298,6 +328,7 @@
 | 3.10（系统调用） | 2.2 节的表格：加上新处理的系统调用和各自改写的参数；`renameat` 改成两个路径；`symlinkat` 改成两个参数；删掉「`linkat` 和 `truncate` 没有对应的改写」；加一段列出明确不处理的系统调用；写明 `readlink` 返回物理路径 | 第四节翻译表：不涉及；等 D-4 改写时把「`renameat` 只改旧路径」这类限制写进规范，或者不写 | 现状架构第 4 节、7.2 节第 4 条；测试方案 Y-03、Y-04、Y-06、Y-07 |
 | 3.11（暂存区） | 2.3 节第三点：写明暂存区的位置怎样选、放不下时不改写并报告；第二阶段合入后改为 `mmap` 分配 | 不用改 | 现状架构 2.5 节、7.2 节第 5 条；测试方案 W-01、W-02 |
 | 3.14（`read_string` 中途失败） | 2.3 节第二点：写明路径参数读不出来时不改写，并打印一行日志 | 不用改 | 现状架构 2.5 节、7.2 节（新增一条）；测试方案新增一个真机用例 |
+| 3.15（读配置） | 2.5 节的环境变量表：写明值放不下时 `hue-init` 打印一行日志、以退出码 1 结束，不启动被跟踪的程序；`HUE_JOB_HOME` 不超过 4084 个字节，其余三个不超过 4095 个字节 | 不用改 | 现状架构 2.4 节的退出码表（加一行）、2.6 节、7.2 节（新增一条）；测试方案新增单元测试的输入和一个真机用例 |
 | 4.1（安全边界） | 2.3 节：加上路径规范化和符号链接的说明；2.4 节规则表之前说明规范化在哪一步做 | 第一节平台约束、第四节：按 D-3 和 D-4 的结论改写 | README 的边界说明（需求 REQ-24） |
 | 4.2（覆盖层） | 2.3 节：写明写下层文件时的处理 | 4.1 节覆盖层、第八节防篡改：按 D-4 改写，或者标为规划 | 现状架构 6 节第 7 条、7.2 节第 8 条 |
 | 4.3（垫片） | 3.5 节 `faccessat` 的说明 | 不用改 | 测试方案第 4 节 |
@@ -351,10 +382,12 @@
 - 镜像里的工具实际发出哪些系统调用（与测试方案第 8 节相同）。
 - PolarisTerm 在构建的 `RUN` 步骤里，`hue-init` 缺失时有没有同样的回退（现状架构 5.2 节只写了经 `hue-init` 运行）。
 - 导入镜像时怎样保留符号链接，改写绝对链接是否可行（7.2）。
+- 持续集成在托管运行机上的结果：第五波加进的十条命令（3.12）只在本机逐条运行过，推送之后才能看到。
+- PB-24（3.15）改成报错退出之后，`hue-init` 在真机上的退出码和那一行日志；现在只在本机用探针 A.5 复现了截断。
 
 ## 附录 A：本机复现用的程序
 
-四个程序都在这台电脑（x86_64，内核 7.0，glibc）上用 `gcc -O2` 编译运行，退出码都是 0。它们只用来观察内核的行为，不是仓库的一部分，也不为 AArch64 编译。
+前四个程序都在这台电脑（x86_64，内核 7.0，glibc）上用 `gcc -O2` 编译运行，退出码都是 0。它们只用来观察内核的行为，不是仓库的一部分，也不为 AArch64 编译。A.5 的程序复现的是读配置的问题（PB-24），它与仓库里的 `runtime/hue_path.c` 一起编译。
 
 ### A.1 `PTRACE_GET_SYSCALL_INFO` 的返回值和写入范围
 
@@ -547,3 +580,110 @@ int main(void) {
 ```
 
 运行结果：`read_string` 返回 8（已读到的字节数，不是负值）；缓冲区第 8 字节到第 4094 字节都没有被写入（在真实的调用方那里是栈上没有初始化的内容）；`buf[8]` 不是空字符。也就是说，调用方拿到一个正数，会把这 8 个字节连同后面的未初始化内容当作路径使用。
+
+### A.5 `load_config` 读进放不下的值时怎样
+
+把下面的程序与仓库里的 `runtime/hue_path.c` 一起编译（`gcc -O2 -Wall -Wextra -I runtime probe.c runtime/hue_path.c`）。编译时 `runtime/hue_path.c` 第 35 行有一条 `-Wformat-truncation` 警告：`'/.hue-upper' directive output may be truncated writing 11 bytes into a region of size between 1 and 4096`。程序分三步：四个变量各读进 4095 和 4096 个字节的值，看读进来多长；`HUE_JOB_HOME` 取 4084 个字节附近的几个长度，看上层目录还以不以 `/.hue-upper` 结尾；最后看截断后的 `HUE_JOB_HOME` 把 `/root/x` 翻译到哪里。前两步把标准错误接到一个临时文件上，最后报告它的大小。
+
+```c
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <unistd.h>
+#include "hue_path.h"
+
+static char *make_value(size_t n) {            /* n 个字节的值：/j/ 再接 n-3 个 a */
+  char *v = malloc(n + 1);
+  memcpy(v, "/j/", 3);
+  memset(v + 3, 'a', n - 3);
+  v[n] = '\0';
+  return v;
+}
+
+static int ends_with(const char *s, const char *suffix) {
+  size_t n = strlen(s), m = strlen(suffix);
+  return n >= m && strcmp(s + n - m, suffix) == 0;
+}
+
+int main(void) {
+  const char *vars[4] = {"HUE_IMAGE_ROOT", "HUE_JOB_HOME", "HUE_JOB_TMP", "HUE_HOME_REAL"};
+  char *slots[4] = {g_image_root, g_job_home, g_job_tmp, g_home_real};
+  for (int i = 0; i < 4; i++) unsetenv(vars[i]);
+
+  /* 第 1、2 步里把标准错误接到一个临时文件上，最后报告它的大小：load_config 有没有输出 */
+  fflush(stderr);
+  int saved = dup(2);
+  FILE *cap = tmpfile();
+  dup2(fileno(cap), 2);
+
+  /* 1. 四个变量各读进 4095 和 4096 个字节的值 */
+  for (int i = 0; i < 4; i++) {
+    for (size_t n = 4095; n <= 4096; n++) {
+      char *v = make_value(n);
+      setenv(vars[i], v, 1);
+      load_config();
+      printf("%-14s %4zu bytes -> %zu bytes\n", vars[i], n, strlen(slots[i]));
+      free(v);
+    }
+    unsetenv(vars[i]);
+  }
+
+  /* 2. HUE_JOB_HOME 在上层目录放得下的边界（4084 个字节）附近 */
+  const size_t lens[] = {4084, 4085, 4095, 4096};
+  for (size_t i = 0; i < sizeof lens / sizeof lens[0]; i++) {
+    char *v = make_value(lens[i]);
+    setenv("HUE_JOB_HOME", v, 1);
+    load_config();
+    printf("HUE_JOB_HOME   %4zu bytes -> g_job_home %zu bytes, g_ov_upper %zu bytes, ends with \"/.hue-upper\": %s\n",
+           lens[i], strlen(g_job_home), strlen(g_ov_upper),
+           ends_with(g_ov_upper, "/.hue-upper") ? "yes" : "no");
+    free(v);
+  }
+
+  fflush(stderr);
+  dup2(saved, 2);
+  close(saved);
+  fseek(cap, 0, SEEK_END);
+  printf("standard error written by load_config in steps 1 and 2: %ld bytes\n", ftell(cap));
+  fclose(cap);
+
+  /* 3. HUE_JOB_HOME 被截断（4096 个字节）和没有被截断（4090 个字节）时，/root/x 翻译到哪里 */
+  setenv("HUE_IMAGE_ROOT", "/img", 1);
+  char out[PATH_MAX];
+  const size_t two[] = {4096, 4090};
+  for (size_t i = 0; i < 2; i++) {
+    char *v = make_value(two[i]);
+    setenv("HUE_JOB_HOME", v, 1);
+    load_config();
+    int r = translate_path("/root/x", out, sizeof out);
+    printf("HUE_JOB_HOME   %4zu bytes -> translate_path(\"/root/x\") returns %d, output %zu bytes, starts with g_job_home: %s\n",
+           two[i], r, strlen(out), strncmp(out, g_job_home, strlen(g_job_home)) == 0 ? "yes" : "no");
+    free(v);
+  }
+  return 0;
+}
+```
+
+运行结果（退出码 0；标准错误只有第 3 步 4096 个字节那一行打印的 PB-12 日志 `[hue] path too long, not rewritten`）：
+
+```
+HUE_IMAGE_ROOT 4095 bytes -> 4095 bytes
+HUE_IMAGE_ROOT 4096 bytes -> 4095 bytes
+HUE_JOB_HOME   4095 bytes -> 4095 bytes
+HUE_JOB_HOME   4096 bytes -> 4095 bytes
+HUE_JOB_TMP    4095 bytes -> 4095 bytes
+HUE_JOB_TMP    4096 bytes -> 4095 bytes
+HUE_HOME_REAL  4095 bytes -> 4095 bytes
+HUE_HOME_REAL  4096 bytes -> 4095 bytes
+HUE_JOB_HOME   4084 bytes -> g_job_home 4084 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": yes
+HUE_JOB_HOME   4085 bytes -> g_job_home 4085 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": no
+HUE_JOB_HOME   4095 bytes -> g_job_home 4095 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": no
+HUE_JOB_HOME   4096 bytes -> g_job_home 4095 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": no
+standard error written by load_config in steps 1 and 2: 0 bytes
+HUE_JOB_HOME   4096 bytes -> translate_path("/root/x") returns 0, output 7 bytes, starts with g_job_home: no
+HUE_JOB_HOME   4090 bytes -> translate_path("/root/x") returns 1, output 4092 bytes, starts with g_job_home: yes
+```
+
+也就是说：4096 个字节的值读进来是前 4095 个字节，`load_config` 没有任何输出；`HUE_JOB_HOME` 为 4085 个字节及以上时，上层目录不再以 `/.hue-upper` 结尾（另外核对过：4090 个字节时它是 `$JOB_HOME/.hue`，4095 个字节时它与 `g_job_home` 相同）；`HUE_JOB_HOME` 被截断时，`/root/x` 的翻译结果放不进缓冲区，不改写，输出仍是 `/root/x`（7 个字节）。

@@ -4,7 +4,7 @@
 
 This document is a fix plan for the defects and limits listed in section 7.2 of the [current-state architecture](architecture.md), for the problem with the `PTRACE_GET_SYSCALL_INFO` call described in its section 2.3, and for the current behaviours F-01 to F-12 listed in section 9 of the [test plan](testing.md). It is meant for development to carry out once the build machine has been chosen. It is a plan only: nothing was built, and nothing was run on a device.
 
-**Version and line numbers.** The commit is `8ee8462` of this repository. Every "line number" in this document is a line number in that commit: a line number of `runtime/hue_init.c` (the tracing part) is written `H:line`; a line number of `runtime/hue_path.c` (the path translation part, where `load_config`, `translate_path` and `reverse_translate` are) is written `P:line`; line numbers of `runtime/hue_shim.c` are written `S:line`. The first version of this document was based on `f211261`, when the three path translation functions were still in `runtime/hue_init.c`; after the split (batch 0) and batch 1 were carried out, the line numbers were matched again against `8ee8462`, and the bases that concern these three functions were rewritten as `P:line`. The list of problems in section 2 describes each problem as it was found; the items that have been carried out are marked "carried out" both in the table and in the corresponding sections of section 3.
+**Version and line numbers.** The commit is `8ee8462` of this repository. Every "line number" in this document is a line number in that commit: a line number of `runtime/hue_init.c` (the tracing part) is written `H:line`; a line number of `runtime/hue_path.c` (the path translation part, where `load_config`, `translate_path` and `reverse_translate` are) is written `P:line`; line numbers of `runtime/hue_shim.c` are written `S:line`. The first version of this document was based on `f211261`, when the three path translation functions were still in `runtime/hue_init.c`; after the split (batch 0) and batch 1 were carried out, the line numbers were matched again against `8ee8462`, and the bases that concern these three functions were rewritten as `P:line`. `.github/workflows/ci.yml` was changed after `8ee8462` (the fifth wave); its line numbers in this document refer to `3bc8be7`. The list of problems in section 2 describes each problem as it was found; the items that have been carried out are marked "carried out" both in the table and in the corresponding sections of section 3.
 
 **Nothing was verified on a device.** This computer has no build machine and no device, and `hue-init` cannot even be compiled here (the x86_64 headers have no `struct user_pt_regs`). To rely less on inference, four small programs were run on this computer (x86_64, Linux kernel 7.0, glibc) to reproduce the behaviour **on the kernel side** of: the return value and write range of `PTRACE_GET_SYSCALL_INFO`; whether children of `vfork` and `posix_spawn` are traced automatically; which mapping the address 64 KiB below the stack pointer falls into; and what `read_string` returns when a read fails part of the way through. The ptrace interface and the kernel's decisions do not depend on the processor architecture, but the version and configuration of the device kernel were not verified. The sources of the four programs are in Appendix A.
 
@@ -32,7 +32,7 @@ Two further matters are not among the five but affect individual items: whether 
 
 ## 2. List of problems
 
-Merging the 13 items of section 7.2 of the architecture, the problem of its section 2.3, and F-01 to F-12 of section 9 of the test plan gives 22 items; adding PB-23, reported by development after batch 1 was carried out, gives 23. Where several sources point at the same thing, they are merged into one row.
+Merging the 13 items of section 7.2 of the architecture, the problem of its section 2.3, and F-01 to F-12 of section 9 of the test plan gives 22 items; adding PB-23, reported by development after batch 1 was carried out, and PB-24, reported by development after the fifth wave, gives 24. Where several sources point at the same thing, they are merged into one row.
 
 | ID | Problem | Source | Classification | Severity | Effect | Basis | Reproducible on this machine |
 |---|---|---|---|---|---|---|---|
@@ -49,7 +49,7 @@ Merging the 13 items of section 7.2 of the architecture, the problem of its sect
 | PB-11 | When `hue-init` is missing, a job runs without translation | Architecture 7.2 item 10 | Defect (on the PolarisTerm side) | Medium | The job appears to finish normally but in fact uses the device's shell and files. A terminal session reports an error in the same situation; the two are inconsistent | `polaristerm/src/main/hue.ts:752-753`, `781-784`, `836` | No: it is on the PolarisTerm side |
 | PB-12 | Paths that are too long are truncated without a report (carried out: 3.5) | Architecture 7.2 item 11; testing F-06 | Defect | Low | A path longer than 4095 bytes is truncated before it is translated, and the output can point at another path with a similar name | `H:101-116`, `144`; `P:56-59` | Yes (fixture: E-18) |
 | PB-13 | Only AArch64 is supported | Architecture 7.2 item 12 | Limit (as designed) | Low | Does not run on other architectures; the supported range has to be documented | `H:45`, `55`, `80-93` | Not applicable |
-| PB-14 | Continuous integration does not compile, and the host-side tests cover only the path translation part | Architecture 7.2 item 13 | Defect (process) | Medium | Changes to the program have no automatic check at all | `.github/workflows/ci.yml:17-22` | The pure functions: yes, the unit tests run on this machine (`scripts/test_host.sh`) |
+| PB-14 | Continuous integration does not compile, and the host-side tests cover only the path translation part (the host-side checks in continuous integration are carried out: 3.12) | Architecture 7.2 item 13 | Defect (process) | Medium | When found (before the fifth wave): changes to the program have no automatic check at all. Today only the tracing part is left: changes to `runtime/hue_init.c` get a syntax check only; it is neither compiled nor run | `.github/workflows/ci.yml:20-32` (before the fifth wave there were only the three commands on lines 20-22) | The pure functions: yes, the unit tests run on this machine and in continuous integration (`scripts/test_host.sh`) |
 | PB-15 | After `cd /`, `getcwd` returns an empty string (carried out: 3.1) | Testing F-01 | Defect | Medium | `pwd` prints an empty line; a program that builds a path from the result of `getcwd` gets a wrong path | `P:186-187`, `206-209` | Yes (fixture: G-05) |
 | PB-16 | The third rule of the reverse translation for `getcwd` has no matching forward rule; the two are not inverse (carried out: 3.2) | Testing F-02 | Defect | Low | Without `HUE_IMAGE_ROOT`, physical paths under the real home directory lose their prefix; with it, `$IMAGE/storage/Users/currentUser/…` turns into `/…` | `P:204-209` | Yes (fixture: G-03, G-08, G-10) |
 | PB-17 | Rules 2, 3 and 7 only compare prefixes and do not look at what follows (carried out: 3.3) | Testing F-03 | Defect | Low | A path whose first characters equal `$HOME_REAL` followed by other characters is treated as lying under `$HOME_REAL`; the same for `$IMAGE` | `P:112`, `114`, `129`, `152` | Yes (fixture: E-19, E-20, E-21, E-26) |
@@ -59,10 +59,11 @@ Merging the 13 items of section 7.2 of the architecture, the problem of its sect
 | PB-21 | The branch "the new path does not fit in the buffer" cannot be reached with the default values | Testing F-11 | As designed (testability) | Low | The branch has never been executed | `H:225` | No |
 | PB-22 | The `faccessat` of the shim passes a null pointer to `stat` | Testing F-12 | Defect (the shim takes no part in running jobs) | Low | Jobs are not affected: PolarisTerm does not load the shim when it runs jobs | `S:325` | Yes: gcc on this machine warns |
 | PB-23 | When a read fails part of the way through, `read_string` returns the number of bytes read so far, and the rest of the buffer has no terminating null character | Reported by development after batch 1 was carried out | Defect | Low | When the string of a path argument runs into memory of the traced process that cannot be read, the tracer translates and rewrites a path made of the bytes read so far followed by the uninitialised content of the buffer; the system call may then act on a file whose name contains random bytes instead of failing with `EFAULT`, and if the uninitialised content contains `..`, the translated path can leave the job's directories (in theory) | `H:101-116` (`break` on line 106, a null character written only to the last byte of the buffer on line 113, the number of bytes read returned on line 115); the callers at `H:144-149` and `222` | Yes (probe A.4) |
+| PB-24 | When the configuration is read, values that do not fit are truncated silently: a value of one of the four environment variables longer than 4095 bytes is read as its first 4095 bytes, and with `HUE_JOB_HOME` longer than 4084 bytes the end of the upper directory is cut off; nothing is reported, and the program goes on running with wrong paths | Reported by development after the fifth wave | Defect | Low | `hue-init` translates paths against other directories: paths under `/root`, `/tmp`, the image root and the upper directory can land outside the job's directories and the image, or are not rewritten at all because the translated path does not fit in the buffer and run with the original path on the device. Occurs only when a value is longer than 4084 bytes; the values given by PolarisTerm are put together from the application data directory and a few short directory names and are far shorter (the actual path of the application data directory on the device was not verified) | `P:25-39` (lines 27, 29, 31 and 33 read the four variables; line 35 builds the upper directory); `-Wformat-truncation` warning at `P:35`; probe A.5 | Yes (probe A.5) |
 
 ## 3. Fixes that do not depend on the pending decisions
 
-None of the fixes in this section needs a conclusion on D-1 to D-5 as far as the design goes. Sections 3.1 to 3.6 and 3.13 touch only pure functions in `hue_path.c`, can be verified with gcc on this machine, and have been carried out as batch 1; each of these sections names its commit. Section 3.14 changes a few lines of `runtime/hue_init.c` that do not depend on the tracing logic, but verifying it on a device needs a system call whose path runs into unreadable memory, the same kind of case as 3.10 and 3.11, so it is scheduled into batch 3. Sections 3.7 to 3.12 touch the tracing part: they can be written and reviewed now, while compiling and running them wait for the build machine (D-1) or a cross toolchain (D-2).
+None of the fixes in this section needs a conclusion on D-1 to D-5 as far as the design goes. Sections 3.1 to 3.6 and 3.13 touch only pure functions in `hue_path.c`, can be verified with gcc on this machine, and have been carried out as batch 1; each of these sections names its commit. Section 3.14 changes a few lines of `runtime/hue_init.c` that do not depend on the tracing logic, but verifying it on a device needs a system call whose path runs into unreadable memory, the same kind of case as 3.10 and 3.11, so it is scheduled into batch 3. The check of 3.15 is in `hue_path.c` and can be verified on this machine with gcc and unit tests; it also changes the one line of `runtime/hue_init.c` that calls `load_config`, so it is scheduled into batch 2. Sections 3.7 to 3.11 touch the tracing part: they can be written and reviewed now, while compiling and running them wait for the build machine (D-1) or a cross toolchain (D-2). Section 3.12 is about the checks in continuous integration: its host-side part has been merged, the rest waits for D-1 and D-2.
 
 ### 3.1 PB-15: `getcwd` returns an empty string after `cd /`
 
@@ -210,9 +211,10 @@ None of the fixes in this section needs a conclusion on D-1 to D-5 as far as the
 
 ### 3.12 PB-14: compile checks and unit tests
 
-- **Already in place.** Splitting out `hue_path.c` (batch 0) brought `tests/test_hue_path.c` and `scripts/test_host.sh`; the unit tests of 3.1 to 3.6 and 3.13 have been added there and merged with batch 1, 58 cases with 167 inputs in total.
+- **Status.** Partly carried out: the host-side checks have been merged (commit `93c1182`, merge commit `f8836a8`); what remains waits for D-1 and D-2 (see "Still waiting" below).
+- **Already in place.** Splitting out `hue_path.c` (batch 0) brought `tests/test_hue_path.c` and `scripts/test_host.sh`; the unit tests of 3.1 to 3.6 and 3.13 have been added there and merged with batch 1, 58 cases with 167 inputs in total. The fifth wave added the host-side checks to continuous integration: `.github/workflows/ci.yml:20-32` now runs ten commands and does not compile — the syntax check and the usage output of the build script (`bash -n scripts/build.sh`, `bash scripts/build.sh --help`); three exit code checks (`-h` must give 0, `--no-such-option` 2, and `--check` 4 on a machine without DevEco Studio); the scan of all committed files (`python scripts/scan_before_commit.py --all`); the tests of the scanner itself (`python scripts/scan_before_commit_test.py`); the host-side unit tests and the syntax check of `runtime/hue_init.c` (`bash scripts/test_host.sh`; the latter uses a stub header); the syntax check of the shim (`gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c`, warnings only reported); and the document pairing check (`python scripts/check_doc_pairs.py`). The ten commands were run one by one on this machine (with `python3` in place of `python`) and every exit code was 0; the result on the hosted runner waits for the push (section 8).
 - **Unit tests added by this plan.** The process table of 3.9; the "choice of location" of 3.11 can be split into a pure function (inputs: the lower bound of the stack, the stack pointer and the path length; output: an address or "does not fit") and tested on its own; the table of 3.10 that says which arguments a system call number has can be tested through a pure function as well; the decision described in PB-21, whether the new path fits in the buffer (`H:225`), is likewise split into a pure function and tested with several lengths.
-- **Still waiting.** The compile check of `runtime/hue_init.c` waits for a cross toolchain (D-2) or the build machine (D-1); running the unit tests in continuous integration waits for the arrangement of continuous integration (test plan, section 6).
+- **Still waiting.** Two things, both for D-1 and D-2: (1) the compile check of `runtime/hue_init.c` waits for a cross toolchain (D-2) or the build machine (D-1); compiling in continuous integration (with the SDK or a cross toolchain on the hosted runner, or a self-hosted runner that has the SDK) likewise waits for these two decisions (test plan, section 6.2). (2) Running checks after compilation need a device, do not go into continuous integration, and are done on a machine that has a device (test plan, section 6.2). The `git diff --check` suggested in section 6.1, item 6, of the test plan was not added: the working tree checked out by continuous integration carries no commit range, and `git diff --check` without a range checks nothing.
 
 ### 3.13 PB-07, first step: normalisation that does not change meaning
 
@@ -233,6 +235,33 @@ None of the fixes in this section needs a conclusion on D-1 to D-5 as far as the
 - **Behaviour change.** There is a change only when a read fails part of the way through: the path argument changes from "translated and rewritten with the bytes read so far followed by the uninitialised content of the buffer" to "not rewritten; the system call runs with the original path and the kernel most likely rejects it with `EFAULT`", and one line is printed on standard error. Normal paths and the handling of paths that are too long (3.5) are unchanged.
 - **Verification.** On this machine, probe A.4 has reproduced the current behaviour (return value 8; the bytes from the 8th on were never written); after the change the same probe is used to check that the return value is negative. The syntax check of `scripts/test_host.sh` keeps passing. On a device: a helper program puts a path without a terminating null character at the end of a page, leaves the next page unmapped, and issues `openat` with it; no rewrite is expected, one line is expected on standard error, and `openat` is expected to return `EFAULT`.
 - **Risk.** Very low. The change is confined to the failure branch of `read_string` and the log line of `rewrite_path_arg`; normal paths do not go through these branches.
+- **Rollback.** Revert this change.
+
+### 3.15 PB-24: values that do not fit are truncated silently when the configuration is read
+
+- **Status.** Not carried out; scheduled into batch 2 (section 5).
+- **Where.** `load_config` in `hue_path.c` (`P:25-39`); its declaration in `runtime/hue_path.h`; the one line of `runtime/hue_init.c` that calls it (`H:268`).
+- **The problem.** `load_config` reads the values of `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP` and `HUE_HOME_REAL` into buffers of `PATH_MAX` (4096) bytes with `snprintf` (`P:27`, `29`, `31`, `33`; the buffers are at `P:18-21`). When a value is longer than 4095 bytes only its first 4095 bytes are written; the return value of `snprintf` is not checked and nothing is printed, and the program goes on running with a wrong path. Line 35 then builds the upper directory `g_ov_upper` (`$JOB_HOME/.hue-upper`) from `HUE_JOB_HOME` into a buffer of the same size: when `HUE_JOB_HOME` is longer than 4084 bytes the path does not fit, and part or all of the trailing `/.hue-upper` is cut off. The consequences of the two cases are as follows (the reproduction on this machine is in Appendix A.5):
+
+| Case | What `hue-init` holds today | Consequence |
+|---|---|---|
+| `HUE_JOB_HOME` is 4085 to 4095 bytes long | `g_job_home` is correct; `g_ov_upper` is the first 4095 bytes of `$JOB_HOME/.hue-upper`: with 4090 bytes it is `$JOB_HOME/.hue`, with 4095 bytes it is `$JOB_HOME` itself | Rule 2 translates `$HOME_REAL/usr/local/…` to a wrong directory (`P:117-126`) |
+| `HUE_JOB_HOME` is 4096 bytes long or more | `g_job_home` is the first 4095 bytes of the value, a different path; `g_ov_upper` is truncated as well | `/root` is translated to that path; for `/root/…` the translated path does not fit in the buffer, so it is not rewritten and runs as `/root/…` on the device (`P:140-141`, with the log line of 3.5); the working directory that PolarisTerm gives the job lies under the real job directory, no longer starts with `g_job_home`, and `getcwd` no longer translates it back to `/root/…` (`P:198-200`) |
+| `HUE_IMAGE_ROOT`, `HUE_JOB_TMP` or `HUE_HOME_REAL` is 4096 bytes long or more | What is read is the first 4095 bytes of the value, a different path: possibly a directory some levels above the original one, possibly a path cut in the middle of a directory name | Translation and reverse translation both match against the truncated prefix. With `HUE_IMAGE_ROOT` as the example: `/bin`, `/usr/bin`, `/usr/local/` and the "remaining paths" of rule 10 are translated to below the truncated path (`P:156-164`, `186-187`), not into the image |
+
+  When compiled with `-Wall -Wextra`, line 35 gives a `-Wformat-truncation` warning, which `scripts/test_host.sh` prints on every run; the `snprintf` calls on lines 27, 29, 31 and 33 give no warning because their argument is a `char *` whose length is not known at compile time.
+
+- **What to change.** When a value does not fit, do not go on running; make `hue-init` exit with an explicit error:
+  1. `load_config` checks the length of every value (with one `strlen`, or by checking the return value of `snprintf` as `join_fits` does, `P:42-45`). When the value does not fit in `PATH_MAX` bytes together with its terminating null character, print one line on standard error that names the variable, for example `[hue] HUE_JOB_HOME is too long, not started`.
+  2. `HUE_JOB_HOME` must additionally still fit together with `/.hue-upper`, that is, it must be at most 4084 bytes long; otherwise a line is printed as well.
+  3. The declaration of `load_config` changes from `void load_config(void)` to returning `int`: 0 when everything fits, otherwise a non-zero value. `main` checks the return value at `H:268` and returns 1 when it is non-zero. `fork` has not happened yet, so the traced program is not started. The exit code is 1, the same as for "no command given" and "`fork` failed": in all of them `hue-init` itself could not start. PolarisTerm records a non-zero exit code as a failed job (`polaristerm/src/main/hue.ts:811-816`), and the log line appears in the output of the job.
+  4. Line 35 checks the return value of `snprintf` (or uses `memcpy` with the known length), and the `-Wformat-truncation` warning disappears.
+
+  "Print one line and treat the variable as not set" was not adopted: the values used when a variable is not set are `/tmp/hue-job-home`, `/tmp/hue-job-tmp`, `/storage/Users/currentUser` and "no image". Running on with them makes the job's `HOME` a location on the device that is shared, `/bin` and `/usr/…` are no longer translated into the image, and the program uses the files of the device; that is worse than not starting, and it leaves only one log line in the output of the job. A value that does not fit can only come up when `hue-init` is run by hand or configured wrongly; what is needed then is one clear error, not a job that appears to finish normally.
+
+- **Behaviour change.** When the values fit (`HUE_JOB_HOME` at most 4084 bytes, the other three at most 4095 bytes) nothing changes. When one does not fit, the behaviour changes from "truncated, then run on" to "one line on standard error, exit code 1, the traced program is not started". The values given by PolarisTerm are put together from the application data directory and a few short directory names and are not that long (the actual path of the application data directory on the device was not verified; current-state architecture, section 10, item 10). Empty values are not part of this item: an empty `HUE_IMAGE_ROOT` means that there is no image (current-state architecture, section 2.6); how the other three variables behave when set to an empty string is a separate matter that is not handled here.
+- **Verification.** On this machine: (1) `gcc -O2 -Wall -Wextra -c runtime/hue_path.c` no longer prints the `-Wformat-truncation` warning; (2) `scripts/test_host.sh` passes and no longer prints this warning either; (3) its syntax check of `runtime/hue_init.c` keeps passing. Unit tests, added to the configuration-reading group of `tests/test_hue_path.c` (next to E-27): with a 4095-byte value for each of the four variables, `load_config` returns 0 and the value read equals the value set; with a 4096-byte value for each, it returns a non-zero value and one line naming the variable appears on standard error; with `HUE_JOB_HOME` of 4084 bytes it returns 0 and `g_ov_upper` is the value followed by `/.hue-upper`; with 4085 bytes it returns a non-zero value. E-27 and D-03 serve as regression tests. On a device (with batch 2): with `HUE_JOB_HOME` set to a 4096-byte value, run `hue-init /bin/sh -c 'echo hi'`; exit code 1 is expected, the line is expected on standard error, and `echo` is expected not to run; check `HUE_IMAGE_ROOT` the same way; then run once more with ordinary values to confirm that nothing else is affected.
+- **Risk.** Very low. The check only acts on values that are truncated silently today; the boundaries (4084 and 4085, 4095 and 4096) are checked by the unit tests. `runtime/hue_init.c` changes in one decision that uses only the C library, so no separate AArch64 compile check is needed for it: the `gcc -fsyntax-only` syntax check on this machine already checks names and types; it is compiled once with the target toolchain along with batch 2, and the exit code and the log line are checked once on a device.
 - **Rollback.** Revert this change.
 
 ## 4. Fixes that wait for a decision
@@ -259,7 +288,7 @@ Once these four are done, the files a program sees change in two ways: a path co
 
 ### 4.4 Waiting for D-1 and D-2 (build machine and toolchain)
 
-- For the fixes in section 3 that touch the tracing part (3.7 to 3.11 and 3.14), writing and reviewing need no decision; compile checks and verification on a device do.
+- For the fixes in section 3 that touch the tracing part (3.7 to 3.11 and 3.14), for the one line of 3.15 in `runtime/hue_init.c`, and for what remains of 3.12 ("compiling in continuous integration"), writing and reviewing need no decision; compile checks and verification on a device do.
 
 ### 4.5 Waiting for D-5 (how to release)
 
@@ -271,7 +300,8 @@ Once these four are done, the files a program sees change in two ways: a path co
 |---|---|---|---|---|
 | 0 | Split out `hue_path.c` and add host-side unit tests. **Carried out**, merge commit `dc545eb` | None | gcc on this machine | Next version |
 | 1 | 3.1 to 3.6 and 3.13: seven fixes to pure functions, one commit per fix, with the unit tests changed at the same time. **Carried out**: commits `65f765f` (3.1), `767817e` (3.2), `f52fc9a` (3.3), `8e4f969` (3.4), `f8fa45c` (3.5), `228c4f9` (3.6) and `c1801d3` (3.13), merge commit `2905e80`; all 58 cases with 167 inputs pass | Batch 0 merged | gcc on this machine; all unit tests pass | Next version |
-| 2 | 3.7, 3.8, 3.9: `PTRACE_GET_SYSCALL_INFO`, `TRACEVFORK`, the process table; at the same time update the comment at the top of `runtime/hue_init.c` so that it agrees with the code (section 6) | Batch 0 merged; writing needs no decision | A compile check for AArch64 (cross toolchain or build machine); on a device S-01, C-06, C-07, G-11 and the new cases; a signed `hue-init` | Next version |
+| Process | The host-side checks of 3.12 in continuous integration: `.github/workflows/ci.yml` runs ten commands (the unit tests, the tests of the scanner, the syntax checks of the shim and of `runtime/hue_init.c`, the exit codes of `build.sh`, the document pairing check) and does not compile. **Carried out**: commit `93c1182`, merge commit `f8836a8` | Batch 0 merged (`scripts/test_host.sh` has to exist); gcc and Python on the hosted runner | Run one by one on this machine, every exit code 0; continuous integration passes on the hosted runner (waits for the push) | Not applicable: the program is not changed |
+| 2 | 3.7, 3.8, 3.9: `PTRACE_GET_SYSCALL_INFO`, `TRACEVFORK`, the process table; at the same time update the comment at the top of `runtime/hue_init.c` so that it agrees with the code (section 6); 3.15: make `hue-init` exit with an error when a configuration value does not fit (writing and unit tests can be done now) | Batch 0 merged; writing needs no decision | A compile check for AArch64 (cross toolchain or build machine); on a device S-01, C-06, C-07, G-11 and the new cases (including the exit code case of 3.15); a signed `hue-init` | Next version |
 | 3 | 3.10, the first stage of 3.11 and 3.14: completing the system calls; the location check and the report for the scratch area; not rewriting when a read fails part of the way through in `read_string` | Batch 2 passed on a device | On a device Y-03, Y-04, Y-06, Y-07, W-01 to W-03 and the new cases (including the case of 3.14); the helper programs have to be signed with the user certificate | Next version, or the patch version right after it |
 | 4 | Second stage of 3.11: allocating the scratch area with `mmap` | Confirmation by the chief architect (7.1); batch 3 passed on a device | Device; signing | The version after next |
 | 5 | 4.1: `..`, symbolic links, relative paths, failing instead of going ahead | D-3 decided as "is a security boundary" | Device; many new cases; a feasibility assessment first | To be scheduled separately |
@@ -298,6 +328,7 @@ As the contributing guide requires, the documents are updated in the same merge 
 | 3.10 (system calls) | Table in 2.2: add the newly handled system calls with the arguments each one has rewritten; `renameat` gets two paths; `symlinkat` gets two arguments; delete "`linkat` and `truncate` have no rewrite"; add a paragraph listing the system calls that are deliberately not handled; state that `readlink` returns a physical path | Translation table of section 4: not involved; when it is rewritten under D-4, either write limits such as "`renameat` rewrites only the old path" into the specification or leave them out | Architecture section 4 and 7.2 item 4; Y-03, Y-04, Y-06 and Y-07 in the test plan |
 | 3.11 (scratch area) | Third point of 2.3: state how the location of the scratch area is chosen and that the call is not rewritten but reported when it does not fit; once the second stage is merged, change it to allocation with `mmap` | No change | Architecture 2.5 and 7.2 item 5; W-01 and W-02 in the test plan |
 | 3.14 (`read_string`, read fails part of the way through) | Second point of 2.3: state that a path argument that cannot be read is not rewritten and that one line is printed | No change | Architecture 2.5 and 7.2 (one new item); a new case on a device in the test plan |
+| 3.15 (reading the configuration) | Environment variable table of 2.5: state that when a value does not fit `hue-init` prints one line and ends with exit code 1 without starting the traced program; `HUE_JOB_HOME` at most 4084 bytes, the other three at most 4095 bytes | No change | Architecture 2.4 (exit code table, one more row), 2.6 and 7.2 (one new item); new unit test inputs and one new case on a device in the test plan |
 | 4.1 (security boundary) | 2.3: add the description of path normalisation and symbolic links; before the rules table of 2.4, say at which step normalisation happens | Platform constraints in section 1 and section 4: rewritten according to D-3 and D-4 | The statement of boundaries in the README (requirement REQ-24) |
 | 4.2 (overlay) | 2.3: state what happens when a file in the lower layer is written | Overlay in 4.1 and tamper protection in section 8: rewritten under D-4 or marked as planned | Architecture item 7 of section 6 and item 8 of 7.2 |
 | 4.3 (shim) | The description of `faccessat` in 3.5 | No change | Section 4 of the test plan |
@@ -351,10 +382,12 @@ As the contributing guide requires, the documents are updated in the same merge 
 - Which system calls the tools in an image actually issue (the same as section 8 of the test plan).
 - Whether the `RUN` step of a build in PolarisTerm has the same fallback when `hue-init` is missing (section 5.2 of the architecture only describes running through `hue-init`).
 - How symbolic links are kept when an image is imported, and whether rewriting absolute links is feasible (7.2).
+- The result of continuous integration on the hosted runner: the ten commands added in the fifth wave (3.12) have only been run one by one on this machine; it can be seen after the push.
+- For PB-24 (3.15), the exit code of `hue-init` on a device and the log line, once the change to exiting with an error has been made; today only the truncation has been reproduced on this machine, with probe A.5.
 
 ## Appendix A: the programs used to reproduce on this machine
 
-The four programs were compiled with `gcc -O2` and run on this computer (x86_64, kernel 7.0, glibc); all four exited with code 0. They only observe the behaviour of the kernel; they are not part of the repository and are not compiled for AArch64.
+The first four programs were compiled with `gcc -O2` and run on this computer (x86_64, kernel 7.0, glibc); all four exited with code 0. They only observe the behaviour of the kernel; they are not part of the repository and are not compiled for AArch64. The program of A.5 reproduces the problem with reading the configuration (PB-24); it is compiled together with `runtime/hue_path.c` from the repository.
 
 ### A.1 Return value and write range of `PTRACE_GET_SYSCALL_INFO`
 
@@ -547,3 +580,111 @@ int main(void) {
 ```
 
 Result: `read_string` returns 8 (the number of bytes read so far, not a negative value); bytes 8 to 4094 of the buffer were never written (in the real caller they are uninitialised content on the stack); `buf[8]` is not a null character. In other words, the caller gets a positive value and uses these 8 bytes together with the uninitialised content after them as a path.
+
+### A.5 What `load_config` does with values that do not fit
+
+Compile the program below together with `runtime/hue_path.c` from the repository (`gcc -O2 -Wall -Wextra -I runtime probe.c runtime/hue_path.c`). While compiling, line 35 of `runtime/hue_path.c` gives a `-Wformat-truncation` warning: `'/.hue-upper' directive output may be truncated writing 11 bytes into a region of size between 1 and 4096`. The program has three steps: each of the four variables reads a 4095-byte and a 4096-byte value, and the length read is shown; `HUE_JOB_HOME` takes a few lengths around 4084 bytes, and the output shows whether the upper directory still ends with `/.hue-upper`; finally it shows where a truncated `HUE_JOB_HOME` makes `/root/x` be translated to. In the first two steps standard error is connected to a temporary file whose size is reported at the end.
+
+```c
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <unistd.h>
+#include "hue_path.h"
+
+static char *make_value(size_t n) {            /* a value of n bytes: /j/ followed by n-3 letters a */
+  char *v = malloc(n + 1);
+  memcpy(v, "/j/", 3);
+  memset(v + 3, 'a', n - 3);
+  v[n] = '\0';
+  return v;
+}
+
+static int ends_with(const char *s, const char *suffix) {
+  size_t n = strlen(s), m = strlen(suffix);
+  return n >= m && strcmp(s + n - m, suffix) == 0;
+}
+
+int main(void) {
+  const char *vars[4] = {"HUE_IMAGE_ROOT", "HUE_JOB_HOME", "HUE_JOB_TMP", "HUE_HOME_REAL"};
+  char *slots[4] = {g_image_root, g_job_home, g_job_tmp, g_home_real};
+  for (int i = 0; i < 4; i++) unsetenv(vars[i]);
+
+  /* In steps 1 and 2 standard error goes to a temporary file; its size is reported at the end:
+   * did load_config print anything? */
+  fflush(stderr);
+  int saved = dup(2);
+  FILE *cap = tmpfile();
+  dup2(fileno(cap), 2);
+
+  /* 1. Each of the four variables reads a 4095-byte and a 4096-byte value */
+  for (int i = 0; i < 4; i++) {
+    for (size_t n = 4095; n <= 4096; n++) {
+      char *v = make_value(n);
+      setenv(vars[i], v, 1);
+      load_config();
+      printf("%-14s %4zu bytes -> %zu bytes\n", vars[i], n, strlen(slots[i]));
+      free(v);
+    }
+    unsetenv(vars[i]);
+  }
+
+  /* 2. HUE_JOB_HOME around the boundary where the upper directory still fits (4084 bytes) */
+  const size_t lens[] = {4084, 4085, 4095, 4096};
+  for (size_t i = 0; i < sizeof lens / sizeof lens[0]; i++) {
+    char *v = make_value(lens[i]);
+    setenv("HUE_JOB_HOME", v, 1);
+    load_config();
+    printf("HUE_JOB_HOME   %4zu bytes -> g_job_home %zu bytes, g_ov_upper %zu bytes, ends with \"/.hue-upper\": %s\n",
+           lens[i], strlen(g_job_home), strlen(g_ov_upper),
+           ends_with(g_ov_upper, "/.hue-upper") ? "yes" : "no");
+    free(v);
+  }
+
+  fflush(stderr);
+  dup2(saved, 2);
+  close(saved);
+  fseek(cap, 0, SEEK_END);
+  printf("standard error written by load_config in steps 1 and 2: %ld bytes\n", ftell(cap));
+  fclose(cap);
+
+  /* 3. Where /root/x is translated to when HUE_JOB_HOME is truncated (4096 bytes) and when it is not (4090 bytes) */
+  setenv("HUE_IMAGE_ROOT", "/img", 1);
+  char out[PATH_MAX];
+  const size_t two[] = {4096, 4090};
+  for (size_t i = 0; i < 2; i++) {
+    char *v = make_value(two[i]);
+    setenv("HUE_JOB_HOME", v, 1);
+    load_config();
+    int r = translate_path("/root/x", out, sizeof out);
+    printf("HUE_JOB_HOME   %4zu bytes -> translate_path(\"/root/x\") returns %d, output %zu bytes, starts with g_job_home: %s\n",
+           two[i], r, strlen(out), strncmp(out, g_job_home, strlen(g_job_home)) == 0 ? "yes" : "no");
+    free(v);
+  }
+  return 0;
+}
+```
+
+Result (exit code 0; the only thing on standard error is the PB-12 log line `[hue] path too long, not rewritten`, printed for the 4096-byte case of step 3):
+
+```
+HUE_IMAGE_ROOT 4095 bytes -> 4095 bytes
+HUE_IMAGE_ROOT 4096 bytes -> 4095 bytes
+HUE_JOB_HOME   4095 bytes -> 4095 bytes
+HUE_JOB_HOME   4096 bytes -> 4095 bytes
+HUE_JOB_TMP    4095 bytes -> 4095 bytes
+HUE_JOB_TMP    4096 bytes -> 4095 bytes
+HUE_HOME_REAL  4095 bytes -> 4095 bytes
+HUE_HOME_REAL  4096 bytes -> 4095 bytes
+HUE_JOB_HOME   4084 bytes -> g_job_home 4084 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": yes
+HUE_JOB_HOME   4085 bytes -> g_job_home 4085 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": no
+HUE_JOB_HOME   4095 bytes -> g_job_home 4095 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": no
+HUE_JOB_HOME   4096 bytes -> g_job_home 4095 bytes, g_ov_upper 4095 bytes, ends with "/.hue-upper": no
+standard error written by load_config in steps 1 and 2: 0 bytes
+HUE_JOB_HOME   4096 bytes -> translate_path("/root/x") returns 0, output 7 bytes, starts with g_job_home: no
+HUE_JOB_HOME   4090 bytes -> translate_path("/root/x") returns 1, output 4092 bytes, starts with g_job_home: yes
+```
+
+In other words: a 4096-byte value is read as its first 4095 bytes, and `load_config` prints nothing; with `HUE_JOB_HOME` of 4085 bytes or more the upper directory no longer ends with `/.hue-upper` (it was also checked separately: with 4090 bytes it is `$JOB_HOME/.hue`, with 4095 bytes it equals `g_job_home`); when `HUE_JOB_HOME` is truncated, the translation of `/root/x` does not fit in the buffer, is not rewritten, and the output is still `/root/x` (7 bytes).
