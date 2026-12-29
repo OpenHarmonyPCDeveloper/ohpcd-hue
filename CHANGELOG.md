@@ -37,3 +37,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged; when no terminating null is found within `PATH_MAX`, `hue-init` does not
   rewrite the path argument. In both cases one line is printed on standard error
   (PB-12).
+- `HUE_TRACE_DEBUG` set to an empty string or to `0` now turns logging off; only
+  other values turn it on (PB-20).

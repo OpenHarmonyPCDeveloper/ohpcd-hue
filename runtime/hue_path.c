@@ -33,7 +33,9 @@ void load_config(void) {
   if ((s = getenv("HUE_HOME_REAL"))) snprintf(g_home_real, PATH_MAX, "%s", s);
   else snprintf(g_home_real, PATH_MAX, "/storage/Users/currentUser");
   snprintf(g_ov_upper, PATH_MAX, "%s/.hue-upper", g_job_home);
-  g_debug = getenv("HUE_TRACE_DEBUG") != NULL;
+  /* 日志开关：HUE_TRACE_DEBUG 没有设置、是空串或是 0 时关闭，其他取值打开（PB-20） */
+  s = getenv("HUE_TRACE_DEBUG");
+  g_debug = s && *s && strcmp(s, "0") != 0;
 }
 
 /* 把 prefix 加 suffix 写进 out（大小 outsz）。放得下返回 1；放不下返回 0，这时 out 里是被截断的内容，不能用 */

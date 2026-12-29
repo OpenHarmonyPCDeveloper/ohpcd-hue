@@ -489,18 +489,23 @@ static void section_3_6(void) {
   rev("G-10", "", "/storage/Users/currentUser/usr/local/x", 0, NULL, NULL);
 }
 
-/* 第 3.11 节的 D-03：HUE_TRACE_DEBUG 设成空串或 0 也打开日志。
- * 现行行为（F-10）：只看这个变量有没有设置。是否修改另行决定 */
+/* 第 3.11 节的 D-03：HUE_TRACE_DEBUG 设成空串或 0 时关闭日志。
+ * D-03，按 PB-20：没有设置、空串和 0 都是关闭，其他取值打开。
+ * 原来的现行行为（F-10）是只看这个变量有没有设置，空串和 0 也打开 */
 static void case_d_03(void) {
   setenv("HUE_TRACE_DEBUG", "", 1);
   load_config();
-  got_int("D-03", "HUE_TRACE_DEBUG 设成空串时 g_debug", g_debug, 1);
+  got_int("D-03", "HUE_TRACE_DEBUG 设成空串时 g_debug", g_debug, 0);
   setenv("HUE_TRACE_DEBUG", "0", 1);
   load_config();
-  got_int("D-03", "HUE_TRACE_DEBUG 设成 0 时 g_debug", g_debug, 1);
+  got_int("D-03", "HUE_TRACE_DEBUG 设成 0 时 g_debug", g_debug, 0);
   unsetenv("HUE_TRACE_DEBUG");
   load_config();
   got_int("D-03", "HUE_TRACE_DEBUG 不设时 g_debug", g_debug, 0);
+  setenv("HUE_TRACE_DEBUG", "1", 1);
+  load_config();
+  got_int("D-03", "HUE_TRACE_DEBUG 设成 1 时 g_debug", g_debug, 1);
+  unsetenv("HUE_TRACE_DEBUG");
 }
 
 int main(int argc, char **argv) {
