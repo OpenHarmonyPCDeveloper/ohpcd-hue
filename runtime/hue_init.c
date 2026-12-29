@@ -4,10 +4,10 @@
  *       进入时改写路径参数，让程序用到的路径落到镜像目录或任务私有目录里。
  *
  * 流程：fork → 子进程 PTRACE_TRACEME、给自己发 SIGSTOP、execvp 运行命令
- *       父进程设置跟踪选项（TRACESYSGOOD、TRACEEXEC、TRACEFORK、TRACECLONE、TRACEEXIT、EXITKILL），
- *       然后循环 waitpid：在系统调用停顿处改写路径参数，再用 PTRACE_SYSCALL 让被跟踪的进程继续
- *       进入还是返回用 PTRACE_GET_SYSCALL_INFO 判断；它没有报告进入时，按进程号查一张翻转表
- *       翻译后的路径不覆盖原来的字符串：写进被跟踪进程栈上的暂存区（栈指针减 64KB），再让参数寄存器指向它
+ *       父进程设置跟踪选项（TRACESYSGOOD、TRACEEXEC、TRACEFORK、TRACEVFORK、TRACECLONE、TRACEEXIT、EXITKILL），
+ *       然后循环 waitpid：在系统调用停顿处先用 PTRACE_GET_SYSCALL_INFO 判断是进入还是返回，进入时改写路径参数，
+ *       返回时只处理 getcwd；内核不支持这个调用时，按进程号查一张翻转表来判断。翻译后的路径不覆盖原来的字符串：
+ *       写进被跟踪进程栈上的暂存区（栈指针减 64KB），再让参数寄存器指向它
  *       退出码是最初那个子进程的退出码；子进程被信号终止时是 128 加信号编号
  *
  * 用法：hue-init <command> [args...]
@@ -16,14 +16,16 @@
  *   HUE_JOB_HOME     Job 私有 HOME，/root 翻译到这里（默认 /tmp/hue-job-home）
  *   HUE_JOB_TMP      Job 私有 /tmp 物理路径（默认 /tmp/hue-job-tmp）
  *   HUE_HOME_REAL    真实 HOME 路径（默认 /storage/Users/currentUser）
- *   HUE_TRACE_DEBUG  设置后向标准错误打印拦截和翻译的日志
+ *   HUE_TRACE_DEBUG  设成空串和 0 以外的值时向标准错误打印拦截和翻译的日志；不设置、空串和 0 都是关闭
  *
  * 路径翻译规则（translate_path，自上而下匹配，命中一条即止；只翻译绝对路径）。
  * 下面 $IMAGE、$JOB_HOME、$JOB_TMP、$HOME_REAL 分别是 HUE_IMAGE_ROOT、HUE_JOB_HOME、HUE_JOB_TMP、
  * HUE_HOME_REAL 的值；上层目录是 $JOB_HOME/.hue-upper。
- *   $HOME_REAL/usr/local/…  → 上层目录里的同名路径；那里没有则 $IMAGE 里的同名路径；都没有则用上层目录
- *                             （新文件写进上层）
- *   $HOME_REAL/.hue/…       → $IMAGE 加上去掉 /.hue 之后的部分
+ * 匹配之前先去掉路径里的「.」这一段、连续的斜杠和紧跟在根后面的「..」，其余的「..」保持原样；一个前缀后面是
+ * 结尾或者 / 才算命中。四个环境变量的值放不进 PATH_MAX 个字节时，hue-init 打印一行、以退出码 1 结束，不启动命令。
+ *   $HOME_REAL/usr/local/…  → 上层目录里的同名路径；那里没有、并且设置了 $IMAGE 时是 $IMAGE 里的同名路径；
+ *                             都没有时用上层目录（新文件写进上层）
+ *   $HOME_REAL/.hue/…       → $IMAGE 加上去掉 /.hue 之后的部分；没有设置 $IMAGE 时不翻译
  *   $HOME_REAL 下其余路径   → 不翻译
  *   /root、/root/…          → $JOB_HOME 加上去掉 /root 之后的部分
  *   /tmp、/tmp/…            → $JOB_TMP 加上去掉 /tmp 之后的部分
@@ -32,10 +34,16 @@
  *   系统目录本身及其下的路径   → 不翻译：/proc /sys /dev /system /storage /data /lib /lib64 /usr/lib
  *                             /usr/lib64 /vendor /chip_prod /dlpi /sys_prod /etc
  *   其余                    → $IMAGE 加原路径（/ 本身也翻译成 $IMAGE）*
+ * 翻译结果放不进缓冲区时不截断、不改写，并向标准错误打印一行日志；路径参数在 PATH_MAX 个字节之内没有结尾的
+ * 空字符时同样不改写（PB-12）。
  *
  * 改写路径参数的系统调用：openat、execve、newfstatat、unlinkat、mkdirat、renameat（只改旧路径）、
  * faccessat、readlinkat、chdir、statx。getcwd 在返回时做反向翻译：$JOB_HOME/… 写回 /root/…，
- * $JOB_TMP/… 写回 /tmp/…，$IMAGE/storage/Users/currentUser/… 和 $IMAGE/… 去掉前缀后写回。
+ * $JOB_TMP/… 写回 /tmp/…，$IMAGE/… 去掉前缀后写回（什么也不剩时写回 /）。
+ *
+ * 每个被跟踪的线程的翻转状态和尚未返回的 getcwd 的缓冲区地址记在 runtime/hue_pidtab.c 的一张表里，项数没有上限。
+ * 与处理器架构有关的部分（寄存器的布局、系统调用编号）按架构选择：正式构建用 aarch64 的一份；定义了
+ * HUE_HOST_TEST 并且是 x86_64 时用 x86_64 的一份，只供本机的宿主侧测试（scripts/test_trace_host.sh）使用。
  *
  * 镜像的目录约定见 docs/image-spec.zh-CN.md，各条规则和系统调用的逐项说明见 docs/how-it-works.zh-CN.md。
  */
