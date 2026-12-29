@@ -120,7 +120,7 @@ rep_fail=()
 #   rep_result <编号> <通过|不通过|未运行> [原因]
 result_line() {
   printf '    %s：%s\n' "$1" "$2"
-  [ -z "${3:-}" ] || printf '        原因：%s\n' "$3"
+  [ -z "${3:-}" ] || printf '        说明：%s\n' "$3"
 }
 req_result() {
   result_line "$@"

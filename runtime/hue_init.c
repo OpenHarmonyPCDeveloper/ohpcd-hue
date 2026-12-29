@@ -112,6 +112,20 @@ struct hue_syscall_info {
   };
 };
 
+/* 取这一次系统调用停顿的信息（修复方案 3.7）。data 传结构体的地址，addr 传结构体的大小。
+ * 成功时返回内核可以写入的字节数，它大于 0，info 可以用；内核不支持这个调用时返回负值，info 不能用。
+ * 打开 HUE_TRACE_DEBUG 时在第一次系统调用停顿打印一行返回值：设备内核支不支持这个调用，看这一行就知道 */
+static long get_syscall_info(pid_t pid, struct hue_syscall_info *info) {
+  memset(info, 0, sizeof(*info));
+  long ret = ptrace(PTRACE_GET_SYSCALL_INFO, pid, (void *)sizeof(*info), info);
+  static int logged = 0;
+  if (g_debug && !logged) {
+    logged = 1;
+    fprintf(stderr, "[hue] pid=%d first syscall stop: PTRACE_GET_SYSCALL_INFO ret=%ld\n", pid, ret);
+  }
+  return ret;
+}
+
 /* 系统调用编号表：aarch64 的 14 行原样不动；x86_64 的一份只在宿主侧测试里用到，编号取自 <sys/syscall.h> 的 SYS_* 宏。
  * 往表里加系统调用时两份都要加（修复方案 3.10）；aarch64 的编号只能在真机上核对 */
 #if HUE_HOST_X86_64
@@ -380,19 +394,22 @@ int main(int argc, char **argv) {
     int forward = 0;
 
     if (sig == (SIGTRAP | 0x80)) {
-      /* syscall stop：GET_SYSCALL_INFO 判定 enter/exit */
+      /* syscall stop：先用 PTRACE_GET_SYSCALL_INFO 判断进入还是返回，按 op 分派（修复方案 3.7） */
       struct hue_syscall_info info;
-      memset(&info, 0, sizeof(info));
-      struct iovec iov = { &info, sizeof(info) };
-      if (ptrace(PTRACE_GET_SYSCALL_INFO, got, (void*)sizeof(info), &iov) == 0
-          && info.op == HUE_SC_INFO_ENTRY) {
-        handle_syscall_entry(got, info.entry.nr, info.entry.args,
-                             info.stack_pointer);
+      if (get_syscall_info(got, &info) > 0) {
+        if (info.op == HUE_SC_INFO_ENTRY) {
+          handle_syscall_entry(got, info.entry.nr, info.entry.args,
+                               info.stack_pointer);
+        } else if (info.op == HUE_SC_INFO_EXIT) {
+          /* syscall-exit：getcwd 输出反翻译（buf 由对应 entry 记录） */
+          unsigned long cbuf = cwd_buf_take(got);
+          if (cbuf) handle_getcwd_exit(got, cbuf);
+        }
+        /* 其他 op（SECCOMP 等）不处理 */
       } else {
-        /* syscall-exit：getcwd 输出反翻译（buf 由对应 entry 记录） */
+        /* 回退：内核不支持 PTRACE_GET_SYSCALL_INFO（5.3 之前）时按 pid 查翻转表判断进入还是返回 */
         unsigned long cbuf = cwd_buf_take(got);
         if (cbuf) handle_getcwd_exit(got, cbuf);
-        /* 回退：toggle 表 */
         if (toggle_is_enter(got)) {
           hue_regs regs;
           memset(&regs, 0, sizeof(regs));
