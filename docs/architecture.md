@@ -391,5 +391,3 @@ Option B agrees with what `ohpcd-architecture/06-决定记录.md:55` records: th
 10. The actual path of the application data directory on the device, and whether the device storage path in the specification is the same.
 11. What actually happens when the toggle table holds more than 64 entries.
 12. Whether other ohpcd repositories refer to HUE: this relies on the project manager's search; it was not repeated for this document.
-
-
