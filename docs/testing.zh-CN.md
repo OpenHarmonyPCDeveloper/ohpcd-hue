@@ -4,20 +4,20 @@
 
 本文盘点 ohpcd-hue 现有的测试，说明每一类检查能在哪里做、现在能不能做，列出从代码和文档推导出的测试用例，以及测试工具和持续集成方面的建议。对象是版本 0.1.0（`VERSION` 文件）之后的 main 分支：路径转换部分已经拆到 `runtime/hue_path.c`，[修复方案](fix-plan.zh-CN.md)批次 1 的七项修复和 3.15 节的 PB-24 已经合并（`CHANGELOG.md` 的 Unreleased 一节）。依据是 `runtime/hue_path.c`、`runtime/hue_init.c`、`runtime/hue_shim.c`、`tests/test_hue_path.c`、`scripts/test_host.sh`、`scripts/build.sh`、`scripts/scan_before_commit.py`、`scripts/scan_before_commit_test.py`、`scripts/check_doc_pairs.py`、`tests/helper/hue-test-helper.c`、`.github/workflows/ci.yml` 和 `docs/` 下的构建、工作原理、镜像规范三份文档；路径相对于仓库根目录，「文件:行号」是 main 分支提交 d5b05ed（2026-12-30）上的行号。涉及 PolarisTerm 的地方依据它的 `src/main/hue.ts` 和 `docs/known-limitations.zh-CN.md`。
 
-本文只写核实过的内容：在本机运行命令得到的结果写明命令和退出码（第 1.3 节、第 4.1 节）；路径转换部分的用例由 `scripts/test_host.sh` 在本机运行 `tests/test_hue_path.c` 核对，预期结果以测试程序里的写法为准（第 3.1 节）；其余由代码推导的结论都标明「按代码推导」；没有核实的写在预期结果里，并汇总在第 8 节。本文不给出可以直接利用的攻击步骤：涉及越出预期目录的输入，只写翻译函数的输出，以及它与文档是否一致。
+本文只写核实过的内容：在本机运行命令得到的结果写明命令和退出码（第 1.3 节、第 4.1 节、第 4.4 节）；路径转换部分的用例由 `scripts/test_host.sh` 在本机运行 `tests/test_hue_path.c` 核对，预期结果以测试程序里的写法为准（第 3.1 节）；其余由代码推导的结论都标明「按代码推导」；没有核实的写在预期结果里，并汇总在第 8 节。本文不给出可以直接利用的攻击步骤：涉及越出预期目录的输入，只写翻译函数的输出，以及它与文档是否一致。
 
 ## 1. 测试现状
 
 ### 1.1 仓库里有的测试
 
-- `scripts/test_host.sh` 是宿主侧的测试入口，在本机用 gcc 做两件事，不需要 DevEco Studio，也不下载任何东西。第一，编译 `runtime/hue_path.c` 和单元测试 `tests/test_hue_path.c` 并运行编译出的测试程序：测的是读配置、正向翻译 `translate_path` 和反向翻译 `reverse_translate`，共 61 个用例、192 个输入，编号与本文第 3.3–3.6 节和第 3.11 节的 D-03 对应，预期结果按现行代码写成。它不覆盖 `runtime/hue_init.c` 里的 ptrace 跟踪部分：系统调用参数的改写、`getcwd` 返回时的处理、退出码、信号和子进程都不在其中。第二，用桩头文件 `tests/stub/asm/ptrace.h` 顶替 aarch64 的 `asm/ptrace.h`，对 `runtime/hue_init.c` 做语法检查；这只说明语法没有问题，不能代替目标工具链上的编译。
+- `scripts/test_host.sh` 是宿主侧的测试入口，在本机用 gcc 做两件事，不需要 DevEco Studio，也不下载任何东西。第一，编译 `runtime/hue_path.c` 和单元测试 `tests/test_hue_path.c` 并运行编译出的测试程序：测的是读配置、正向翻译 `translate_path` 和反向翻译 `reverse_translate`，共 61 个用例、192 个输入，编号与本文第 3.3–3.6 节和第 3.11 节的 D-03 对应，预期结果按现行代码写成。它不覆盖 `runtime/hue_init.c` 里的 ptrace 跟踪部分：系统调用参数的改写、`getcwd` 返回时的处理、退出码、信号和子进程都不在其中（`hue-init` 在 `fork` 之前因为配置值放不下而以退出码 1 结束的那一段，本文另外做了一次本机核对，见第 4.4 节）。第二，用桩头文件 `tests/stub/asm/ptrace.h` 顶替 aarch64 的 `asm/ptrace.h`，对 `runtime/hue_init.c` 做语法检查；这只说明语法没有问题，不能代替目标工具链上的编译。
 - 提交前扫描脚本自带 13 个测试（`scripts/scan_before_commit_test.py`，13 个 `test_` 方法），在一个临时的 git 仓库里核对扫描脚本报出什么。它们测的是扫描脚本本身，不是运行时。
 - `scripts/build.sh --check` 核对编译产物：架构、类型、依赖的共享库、导出的动态符号和符号表（`scripts/build.sh:125–188`）。它只在有 DevEco Studio 的电脑上能运行，而且要先有产物。
 - 持续集成（`.github/workflows/ci.yml:20–32`）运行十条命令，不编译：`bash -n scripts/build.sh`、`bash scripts/build.sh --help`、三条退出码核对（`-h` 应以 0 结束、`--no-such-option` 应以 2 结束、`--check` 在没有 DevEco Studio 的机器上应以 4 结束；退出码不对时那一步失败）、`python scripts/scan_before_commit.py --all`、`python scripts/scan_before_commit_test.py`、`bash scripts/test_host.sh`、`gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c`（警告只报告）和 `python scripts/check_doc_pairs.py`。
 
 ### 1.2 仓库里没有的测试
 
-- `runtime/hue_init.c` 的 ptrace 部分没有任何测试：系统调用参数的改写、`getcwd` 返回时的处理、退出码、信号处理、子进程跟踪都没有被自动核对过，只写在 `docs/how-it-works.zh-CN.md` 里。路径转换部分（`runtime/hue_path.c`）已有单元测试（第 1.1 节）；`runtime/hue_init.c` 只有语法检查。
+- `runtime/hue_init.c` 的 ptrace 部分没有任何测试：系统调用参数的改写、`getcwd` 返回时的处理、退出码、信号处理、子进程跟踪都没有被自动核对过，只写在 `docs/how-it-works.zh-CN.md` 里。路径转换部分（`runtime/hue_path.c`）已有单元测试（第 1.1 节）；`runtime/hue_init.c` 只有语法检查，另有一项不进仓库的本机核对，只看它在 `fork` 之前因配置值放不下而退出的表现（第 4.4 节）。
 - `runtime/hue_shim.c` 没有任何测试。
 - 持续集成不编译（`.github/workflows/ci.yml:17–19` 的注释说明了原因：托管运行机上没有 DevEco Studio）。它现在运行宿主侧的单元测试和 `runtime/hue_init.c` 的语法检查（用桩头文件，随 `scripts/test_host.sh`）、扫描脚本的测试、垫片 `runtime/hue_shim.c` 的语法检查（两条原有警告只报告）；跟踪部分的行为仍然没有自动检查。
 - `scripts/build.sh` 退出码 5（证书签名的环境变量没有给齐，`scripts/build.sh:223–225`）的路径在持续集成里没有检查；退出码 0、2、4 已经检查（第 1.1 节）。
@@ -78,6 +78,7 @@
 | `scripts/build.sh --sign` 自签 | DevEco Studio 自带的签名工具 | 不能 | 不能 | 能 | 不适用 |
 | `scripts/build.sh --sign` 证书签名 | 签名工具、证书链文件、密钥库文件和密钥别名（`docs/build.zh-CN.md:86–92`） | 不能 | 不能 | 能，还要有签名材料（第 7.3 节） | 不适用 |
 | `hue-init` 的启动、退出码、信号、子进程、暂存区和日志 | aarch64 的 `hue-init`；允许 ptrace 的运行环境 | 不能：没有 aarch64 的 `hue-init` | 也许能：qemu-user 是否支持 `hue-init` 用到的 ptrace 功能，未核实 | 不能：构建机不运行 aarch64 的程序 | 能：需要签名后的 `hue-init` 和镜像 |
+| `hue-init` 在 `fork` 之前检查四个变量的值：放不下时以退出码 1 结束、不启动被跟踪的程序（X-12、X-13、X-15）；取上限时不拒绝启动（X-14）；正常的值不受影响（X-16） | 本机：gcc 和 `tests/stub/asm/ptrace.h`；真机：签名后的 `hue-init` | 能，已做（第 4.4 节）：链接成 x86-64 的程序，只核对 `fork` 之前的一段，不代表目标平台 | 同左 | 不能：构建机不运行 aarch64 的程序 | 能，没有做：需要签名后的 `hue-init` 和镜像 |
 | 路径翻译在真实程序里的效果 | 镜像里的工具 | 不能 | 不能：没有镜像里的工具 | 不能 | 能 |
 | 与 PolarisTerm 的联调 | 装了 PolarisTerm 的设备 | 不能 | 不能 | 不能 | 能 |
 | 垫片的功能（`LD_PRELOAD` 之后 26 个函数的行为） | 能加载垫片的程序 | 没有做；在 glibc 上用 `LD_PRELOAD` 可以做，但结果不能代表 musl（第 4.3 节） | 同左 | 不适用 | 不做：PolarisTerm 运行任务时不加载垫片（`src/main/hue.ts:756–761`、`docs/known-limitations.zh-CN.md:54`） |
@@ -92,10 +93,10 @@
 
 - 本机：第 1.3 节的电脑。
 - 运行位置写 `scripts/test_host.sh`（`tests/test_hue_path.c`）的用例是宿主侧单元测试里的用例，由脚本在本机用 gcc 编译并运行，预期结果以 `tests/test_hue_path.c` 里的写法为准。四个变量都设时，`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值依次是脚本建出的临时目录下的 `image`、`job-home`、`job-tmp`、`home-real`；第 2 条规则用到的文件（T-04 到 T-06）在运行时建在这个临时目录里，用完删除（`tests/test_hue_path.c:194–223`、`597–612`）。临时目录不在 `/tmp`、`/root` 之下（E-24；`scripts/test_host.sh:44–60`）。这些用例最初是用一个不在仓库里的临时夹具核对出来的，那是它们的来历；现在不再需要夹具。
-- 真机：第 2 节的真机。环境变量按 PolarisTerm 的做法设置 `HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`（`src/main/hue.ts:762–765`）。下文用 `$IMAGE`、`$JOB_HOME`、`$JOB_TMP`、`$HOME_REAL` 代表这四个变量的值；「四个变量都设」指它们都按这个做法设置，「四个变量都不设」指它们都没有设置。
+- 真机：第 2 节的真机。环境变量按 PolarisTerm 的做法设置 `HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`（`src/main/hue.ts:762–765`）。下文用 `$IMAGE`、`$JOB_HOME`、`$JOB_TMP`、`$HOME_REAL` 代表这四个变量的值；「四个变量都设」指它们都按这个做法设置，「四个变量都不设」指它们都没有设置。X-12 到 X-16 里放不下的值和取上限的值，写法与 E-28 到 E-30 相同：`/j/` 后面接 `a`，总长度是写明的字节数。这几个用例不需要辅助程序，被跟踪的程序用镜像里的 `bin/sh`。
 - 辅助程序：为测试另外编写、用 SDK 编译并签名的小程序，用来发出指定的系统调用。它的源码已经写好，在 `tests/helper/hue-test-helper.c`；本机能编译（命令见第 5.1 节第 3 项），用 SDK 编译、签名和在真机上运行要等构建机和真机。`--list` 列出 29 个子命令和各自对应的用例编号。
 
-修复方案批次 1 改变了部分用例的预期结果，PB-24 新增了 E-28 到 E-30；这些用例在预期结果一栏注明对应的修复编号（PB-xx，见 `docs/fix-plan.zh-CN.md` 第 3 节）。
+修复方案批次 1 改变了部分用例的预期结果，PB-24 新增了 E-28 到 E-30 和真机用例 X-12 到 X-16；这些用例在预期结果一栏注明对应的修复编号（PB-xx，见 `docs/fix-plan.zh-CN.md` 第 3 节）。
 
 「现在能不能跑」一栏：写「能」的，预期结果已经在本机核对过；其余的写明缺什么。单元测试只验证函数的输出，不涉及系统调用、寄存器和暂存区；改写系统调用参数的那一部分（第 3.7 节、第 3.10 节）仍要等真机。
 
@@ -114,6 +115,11 @@
 | X-09 | 真机；镜像里有 `bin/sh` | `hue-init /bin/sh -c 'echo ok'` | 打印 `ok`。按代码推导，运行的是镜像里的 `bin/sh`：这个 `execve` 的进入停顿同样被拦下，路径改写成 `$IMAGE/bin/sh` | `runtime/hue_init.c:241`、`297`；`runtime/hue_path.c:178–180` | 真机 | 不能：缺真机和签名 |
 | X-10 | 真机；`ls` 只在镜像的 `usr/bin` 里 | `hue-init ls`，`PATH` 是 `/bin:/usr/bin` | 按代码推导，运行的是镜像里的 `ls`：`execvp` 依次尝试的 `/bin/ls`、`/usr/bin/ls` 在进入停顿时被改写成 `$IMAGE/bin/ls`、`$IMAGE/usr/bin/ls` | `runtime/hue_init.c:280`、`241` | 真机 | 不能：缺真机和签名 |
 | X-11 | 真机；某个程序只在设备系统的 `/system/bin` 里有 | `PATH` 带上 `/system/bin`，运行 `hue-init <程序名>` | 未核实。按镜像规范，被跟踪的进程执行系统自带的程序会失败（`docs/image-spec.zh-CN.md:10`） | `runtime/hue_path.c:193–205` | 真机 | 不能：缺真机和签名 |
+| X-12 | 真机；四个变量按第 3.1 节设置，再把 `HUE_JOB_HOME` 改成 4096 个字节；`$JOB_TMP/started` 和物理的 `/tmp/started` 都不存在 | ① `hue-init /bin/sh -c 'echo started > /tmp/started'`，然后看退出码、标准输出、标准错误，以及这两个位置的 `started` 文件。② 把 `HUE_JOB_HOME` 改成 4085 个字节，再做一遍 | 两次都是：退出码 1；标准错误恰好一行 `[hue] HUE_JOB_HOME is too long, not started`；标准输出没有内容；两个位置的 `started` 文件都不存在，即被跟踪的程序没有启动（PB-24；第 9 节 F-13）。① 是值本身放不下（`runtime/hue_path.c:38–46`），② 是值放得下、上层目录 `/.hue-upper` 放不下（`runtime/hue_path.c:48–55`；E-30）。修复方案 3.15 的真机步骤写的是 ①。本机在 x86_64 上核对过 `fork` 之前的这一段（第 4.4 节），不代表目标平台 | `runtime/hue_path.c:38–55`；`runtime/hue_init.c:268` | 真机 | 不能：缺真机和签名后的 `hue-init` |
+| X-13 | 真机；四个变量按第 3.1 节设置；`$JOB_TMP/started` 和物理的 `/tmp/started` 都不存在 | 每次只把 `HUE_IMAGE_ROOT`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 中的一个改成 4096 个字节，运行 `hue-init /bin/sh -c 'echo started > /tmp/started'`；三个变量各一次 | 三次都是：退出码 1；标准错误恰好一行，写明这一次放不下的变量，如 `[hue] HUE_IMAGE_ROOT is too long, not started`；标准输出没有内容；两个位置的 `started` 文件都不存在（PB-24；F-13）。修复方案 3.15 的真机步骤要求 `HUE_IMAGE_ROOT` 核对一次，这里三个变量都核对。本机核对见第 4.4 节 | 同 X-12 | 真机 | 不能：缺真机和签名后的 `hue-init` |
+| X-14 | 真机；镜像里有 `bin/sh` | ① `HUE_JOB_HOME` 取 4084 个字节，其余三个变量按第 3.1 节设置，运行 `hue-init /bin/sh -c 'echo ok'`。② 四个变量都取上限：`HUE_JOB_HOME` 4084 个字节，其余三个各 4095 个字节，运行 `hue-init /no/such/file` | ① 打印 `ok`，退出码 0，标准错误没有 `is too long, not started` 的行：`HUE_JOB_HOME` 连同上层目录正好放得下，`hue-init` 照常启动。② 退出码 127，标准错误有 `hue-init: execvp`（同 X-02），没有 `is too long, not started` 的行：`hue-init` 照常走到 `fork` 和 `execvp`，没有因为配置值放不下而拒绝启动。② 的命令不用 `/bin/sh`，是因为按代码推导，`HUE_IMAGE_ROOT` 取 4095 个字节时，`$IMAGE` 加上任何路径都放不进 `PATH_MAX` 个字节，`/bin/sh` 不会被改写（E-18），结果取决于设备上有没有物理的 `/bin/sh`（第 8 节）；`/no/such/file` 同样不被改写，标准错误另有一行 `[hue] path too long, not rewritten`。本机核对见第 4.4 节 | 同 X-12 | 真机 | 不能：缺真机和签名后的 `hue-init` |
+| X-15 | 真机；四个变量按第 3.1 节设置，再把 `HUE_IMAGE_ROOT` 和 `HUE_HOME_REAL` 都改成 4096 个字节；`$JOB_TMP/started` 和物理的 `/tmp/started` 都不存在 | `hue-init /bin/sh -c 'echo started > /tmp/started'` | 退出码 1；标准错误恰好两行，依次是 `[hue] HUE_IMAGE_ROOT is too long, not started`、`[hue] HUE_HOME_REAL is too long, not started`：每个放不下的变量各占一行，先后同 `runtime/hue_path.c:27–32` 的表；标准输出没有内容；两个位置的 `started` 文件都不存在（PB-24；F-13）。本机核对见第 4.4 节 | 同 X-12 | 真机 | 不能：缺真机和签名后的 `hue-init` |
+| X-16 | 真机；镜像里有 `bin/sh`；四个变量按第 3.1 节设置；`$JOB_TMP/started` 不存在 | 在 X-12、X-13、X-15 之后，用同样的命令运行一次：`hue-init /bin/sh -c 'echo started > /tmp/started'` | 退出码 0；标准错误没有 `is too long, not started` 的行；按代码推导，`$JOB_TMP/started` 被建出，内容是 `started`（第 6 条规则，T-10）。正常的值不受影响；X-12、X-13、X-15 里文件不存在，是因为被跟踪的程序没有启动 | `runtime/hue_path.c:40`、`48–55`；`runtime/hue_init.c:268–270` | 真机 | 不能：缺真机和签名后的 `hue-init` |
 
 ### 3.3 `translate_path` 的每一条规则
 
@@ -303,7 +309,7 @@
 | P-05 | 本机；暂存区里放着一个含内部地址写法的文件（用测试文件里的示例写法） | `python3 scripts/scan_before_commit.py` | 输出 `命中` 的处数，退出码 1 | `scripts/scan_before_commit.py:13`、`386`；`scripts/scan_before_commit_test.py:188–197` | 本机 | 能 |
 | P-06 | 本机；工作区里有未入库、没有被忽略的文件 | `python3 scripts/scan_before_commit.py --worktree` | 这些文件也被扫描；加 `--all` 时它们不在扫描范围里 | `scripts/scan_before_commit.py:8–9`、`247–252`；`scripts/scan_before_commit_test.py:234–249` | 本机 | 能 |
 
-## 4. 垫片 `libhueshim.so` 的宿主侧检查
+## 4. 宿主侧检查：垫片 `libhueshim.so`，以及 `hue-init` 在 `fork` 之前的表现
 
 ### 4.1 命令与结果
 
@@ -332,6 +338,25 @@
 - `scripts/test_host.sh` 用 `-O2 -Wall -Wextra` 编译 `runtime/hue_path.c` 和 `tests/test_hue_path.c`（`scripts/test_host.sh:66`），现在没有警告，标准错误没有输出（2026-12-30 在提交 d5b05ed 上运行，第 1.3 节）。原来编译 `runtime/hue_path.c` 时有一条同类警告：`load_config` 里拼接上层目录的 `snprintf` 可能截断输出（`-Wformat-truncation`）；PB-24 实施之后这一处改为先检查长度再用 `memcpy` 复制（`runtime/hue_path.c:48–55`），这条警告已经消失。`runtime/hue_init.c` 的语法检查没有打开 `-Wall`。`scripts/build.sh` 编译时也没有打开 `-Wall`（`scripts/build.sh:275–276`），正式构建不会报告这些警告。
 - `-fsyntax-only` 不产生任何文件。
 - PolarisTerm 运行任务时不加载垫片（`src/main/hue.ts:756–761`、`docs/known-limitations.zh-CN.md:54`），所以垫片的检查优先级低于 `hue-init`。要不要给垫片做功能测试，见第 7.4 节。
+
+### 4.4 `hue-init` 在 `fork` 之前的表现
+
+这一项核对的是 `runtime/hue_init.c:268`：`load_config` 返回非 0 时，`hue-init` 以退出码 1 结束，不启动被跟踪的程序（PB-24）。单元测试只到 `load_config` 这一层（E-28 到 E-30），这一行此前只有语法检查。做法是用桩头文件顶替 aarch64 的 `asm/ptrace.h`，把 `runtime/hue_init.c` 和 `runtime/hue_path.c` 链接成一个程序再运行。
+
+它只覆盖 `fork` 之前的一段，不代表目标平台，也不能代替目标工具链上的编译。`fork` 之后的跟踪部分在 x86_64 上不起作用：按代码推导，`runtime/hue_init.c` 里的系统调用编号（`runtime/hue_init.c:79–93`）和寄存器结构都是 aarch64 的，x86_64 上的系统调用对不上号；本机运行时（下表最后两行），`HUE_TRACE_DEBUG=1` 下标准错误只有三行日志，没有改写路径的日志，被跟踪的程序在给出的路径上建出了文件。真机上的行为见第 3.2 节的 X-12 到 X-16，还没有核对过。
+
+在本机（第 1.3 节）运行，2026-12-30，在提交 c7d3553 的独立工作树里；编译产物和运行时建出的文件放在工作树之外的临时目录里，核对后删除：
+
+| 命令 | 退出码 | 结果 |
+|---|---|---|
+| `gcc -O2 -Wall -Wextra -I tests/stub runtime/hue_init.c runtime/hue_path.c -o <临时目录>/hue-init` | 0 | 链接成 x86-64 的可执行文件。一条警告：`runtime/hue_init.c:320` 的变量 `event` 没有用到（`-Wunused-variable`）；`scripts/test_host.sh` 的语法检查没有打开 `-Wall`（第 4.3 节），所以那里看不到它 |
+| `HUE_JOB_HOME` 设成 4096 个字节，运行 `hue-init /bin/sh -c 'echo started > <临时目录>/started'`；`HUE_JOB_HOME` 换成 4085 个字节再做一次 | 1、1 | 两次的标准错误都恰好一行 `[hue] HUE_JOB_HOME is too long, not started`，标准输出没有内容，`started` 文件不存在 |
+| 每次只把 `HUE_IMAGE_ROOT`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 中的一个设成 4096 个字节，命令同上；三个变量各一次 | 1、1、1 | 标准错误各恰好一行，分别写明 `HUE_IMAGE_ROOT`、`HUE_JOB_TMP`、`HUE_HOME_REAL`；标准输出没有内容，`started` 文件不存在 |
+| `HUE_IMAGE_ROOT` 和 `HUE_HOME_REAL` 同时设成 4096 个字节，命令同上 | 1 | 标准错误恰好两行，依次写明 `HUE_IMAGE_ROOT`、`HUE_HOME_REAL`；`started` 文件不存在 |
+| `HUE_JOB_HOME` 取 4084 个字节，其余三个变量各取 4095 个字节，`HUE_TRACE_DEBUG=1`，运行 `hue-init /bin/sh -c 'echo started > <临时目录>/started'` | 0 | 标准错误依次是 `[hue] TRACEME ok`、`[hue] child <进程号> initial stop sig=19`、`[hue] done, exit=0`，没有 `is too long, not started` 的行：值取上限时 `hue-init` 不拒绝启动，照常 `fork` 并运行被跟踪的程序。`fork` 之后的结果不代表真机（见本节开头） |
+| 四个变量都不设，`HUE_TRACE_DEBUG=1`，运行 `hue-init /bin/sh -c 'echo hi'` | 0 | 标准输出一行 `hi`；标准错误是同样三行日志（进程号不同），没有 `is too long, not started` 的行 |
+
+值是 `/j/` 后面接 `a`，总长度是写明的字节数（同 E-28 到 E-30）。
 
 ## 5. 测试工具的建议
 
@@ -400,7 +425,7 @@
 
 由老板决定。
 
-- 背景：本机只有 gcc。装上 aarch64 交叉工具链之后，可以在本机检查 `runtime/hue_init.c` 能否为 aarch64 编译，也可以试着在 qemu-user 里运行 `hue-init`。现在 `runtime/hue_init.c` 在本机只能用替代的头文件做语法检查（第 4.1 节），不能编译，持续集成也不编译。
+- 背景：本机只有 gcc。装上 aarch64 交叉工具链之后，可以在本机检查 `runtime/hue_init.c` 能否为 aarch64 编译，也可以试着在 qemu-user 里运行 `hue-init`。现在 `runtime/hue_init.c` 在本机能用替代的头文件做语法检查（第 4.1 节），也能用它链接成 x86-64 的程序、核对 `fork` 之前的表现（第 4.4 节），但不能为 aarch64 编译，`fork` 之后的跟踪部分在本机也核对不了；持续集成也不编译。
 - 选项：
   - A. 不下载。`runtime/hue_init.c` 的编译问题只能等到有 DevEco Studio 的电脑上才会发现。
   - B. 允许在持续集成或本机安装发行版自带的 aarch64 工具链和 qemu-user。它们面向 glibc，不是目标平台，只用来发现编译错误和做粗略的运行试验。
@@ -424,7 +449,7 @@
 
 由项目经理决定。
 
-- 背景：PolarisTerm 运行任务时不加载垫片（`src/main/hue.ts:756–761`、`docs/known-limitations.zh-CN.md:54`）。垫片现在只有本文第 4 节的宿主侧语法检查。
+- 背景：PolarisTerm 运行任务时不加载垫片（`src/main/hue.ts:756–761`、`docs/known-limitations.zh-CN.md:54`）。垫片现在只有本文第 4.1 节到第 4.3 节的宿主侧语法检查。
 - 选项：
   - A. 不做功能测试，只保留语法检查，在文档里说明垫片没有经过运行验证。
   - B. 在本机用 gcc 编译垫片，在 glibc 上用 `LD_PRELOAD` 做功能测试。不需要下载；但结果不能代表 musl，要另写说明。
@@ -437,14 +462,14 @@
 这一项原来请项目经理和开发决定，现在已经实施；编号保留，记录原来的问题和结果。
 
 - 原来的背景：`translate_path`、`reverse_translate` 和读配置的代码在 `runtime/hue_init.c` 里，与 ptrace 部分在一起，本机没法编译，第 3.3–3.6 节的用例只能靠不在仓库里的夹具核对。
-- 已实施的内容：这三段代码拆到了 `runtime/hue_path.c` 和 `runtime/hue_path.h`，`runtime/hue_init.c` 只保留 ptrace 的部分，行为不变；单元测试 `tests/test_hue_path.c`（61 个用例、192 个输入）由 `scripts/test_host.sh` 在本机运行，全部通过（第 1.3 节）。拆分之后，修复方案批次 1 的七项修复改变了部分用例的预期结果，PB-24 又新增了 E-28 到 E-30，本文已按现行代码更新（第 3 节、第 9 节）。
+- 已实施的内容：这三段代码拆到了 `runtime/hue_path.c` 和 `runtime/hue_path.h`，`runtime/hue_init.c` 只保留 ptrace 的部分，行为不变；单元测试 `tests/test_hue_path.c`（61 个用例、192 个输入）由 `scripts/test_host.sh` 在本机运行，全部通过（第 1.3 节）。拆分之后，修复方案批次 1 的七项修复改变了部分用例的预期结果，PB-24 又新增了 E-28 到 E-30 和真机用例 X-12 到 X-16，本文已按现行代码更新（第 3 节、第 9 节）。
 - 后续：`scripts/test_host.sh` 已经加进持续集成（第 6.1 节第 1 项）。`runtime/hue_init.c` 的编译检查和跟踪部分的自动测试还没有做：前者要等第 7.1 节、第 7.2 节的决定，后者要等真机（第 7.3 节）。
 
 ## 8. 没有核实的事项
 
 - `hue-init` 在 HarmonyOS 上的全部行为：应用进程里 `PTRACE_TRACEME` 能否成功，设备内核是否支持 `PTRACE_GET_SYSCALL_INFO`，自动跟踪的子进程是否继承 `PTRACE_O_EXITKILL`，`vfork` 出来的子进程是否被自动跟踪。第 3 节里运行位置是真机的用例，预期结果都是按代码和文档推导的。
 - 修复方案批次 1 在真机上的效果：`cd /` 之后 `getcwd` 得到 `/`（G-15）、路径过长时不改写并打印日志，都没有在设备上运行过。`runtime/hue_init.c` 里读出被跟踪进程的路径、改写参数时对过长路径的处理（`runtime/hue_init.c:140–169`）只有语法检查，没有测试。
-- PB-24 在真机上的效果：四个变量里有一个的值放不下时，`hue-init` 向标准错误打印一行、以退出码 1 结束、不启动被跟踪的程序（`runtime/hue_init.c:268`）。本机只用单元测试核对了 `load_config` 的返回值和标准错误上的那一行（E-28 到 E-30）；`hue-init` 自己的退出码和「被跟踪的程序没有启动」没有在设备上运行过。
+- PB-24 在真机上的效果：四个变量里有一个的值放不下时，`hue-init` 向标准错误打印一行、以退出码 1 结束、不启动被跟踪的程序（`runtime/hue_init.c:268`；X-12 到 X-16）。本机用单元测试核对了 `load_config` 的返回值和标准错误上的那一行（E-28 到 E-30），又用 x86-64 的 `hue-init` 核对了 `fork` 之前的一段：打印的行、退出码 1 和被跟踪的程序没有启动（第 4.4 节）；后一个结果不代表目标平台。这些在设备上都没有运行过。
 - 自签的 `hue-init` 能否在设备上运行（`docs/build.zh-CN.md:98`）。
 - 设备上有没有物理的 `/bin/sh`、`/usr/bin`；`hue-init` 运行命令时 `execvp` 在设备上实际找到的是什么。
 - 设备上物理的 `/tmp` 能否写入（影响 Y-03、Y-04 的结果）。
