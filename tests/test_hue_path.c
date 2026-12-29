@@ -2,14 +2,16 @@
  *
  * 用例编号、输入和预期结果与 docs/testing.zh-CN.md 对应：第 3.3 节（T-xx）、第 3.4 节（E-xx）、第 3.5 节（N-xx）、
  * 第 3.6 节（G-xx）和第 3.11 节的 D-03，也就是文档里运行位置写「本机（夹具）」的全部用例。
- * 预期结果按 runtime/hue_path.c 的现行代码写成。文档第 9 节列出的现行行为里，涉及这三个函数的几条
- * （F-01、F-02、F-03、F-04、F-05、F-06、F-10）在对应用例旁有注释说明；这里只按现行行为核对，是否修改另行决定。
+ * 预期结果按 runtime/hue_path.c 的现行代码写成。docs/fix-plan.zh-CN.md 第 3 节的修复实施之后，受影响的用例按
+ * 修复后的行为写预期结果，并在编号旁边注明是哪一项修复（PB-xx）改了它；没有注明的用例还是现行的行为，文档第 9 节
+ * （F-01、F-02、F-03、F-04、F-05、F-06、F-10）对它们有说明，在对应用例旁也有注释，是否修改另行决定。
  *
  * 编译和运行见 scripts/test_host.sh。运行时唯一的参数是夹具目录：四个变量都设时，HUE_IMAGE_ROOT、HUE_JOB_HOME、
  * HUE_JOB_TMP、HUE_HOME_REAL 分别是它下面的 image、job-home、job-tmp、home-real；T-04 到 T-06 要用的几个文件
  * 在运行时建在里面，用完删除。镜像根目录不能放在 /tmp 或 /root 之下（E-24）。
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -109,6 +111,8 @@ static void got_int(const char *id, const char *name, int got, int want) {
 /* ---- 夹具 ---------------------------------------------------------------------- */
 /* 四个变量都设时，HUE_IMAGE_ROOT、HUE_JOB_HOME、HUE_JOB_TMP、HUE_HOME_REAL 的值 */
 static char image_root[PATH_MAX], job_home[PATH_MAX], job_tmp[PATH_MAX], home_real[PATH_MAX];
+/* E-18 把标准错误转到这个文件上，数里面说明路径过长的行数 */
+static char stderr_file[PATH_MAX];
 /* 第 2 条规则用到的文件（T-04 到 T-06） */
 static char lo_only[PATH_MAX], lo_both[PATH_MAX], up_only[PATH_MAX], up_both[PATH_MAX];
 
@@ -123,6 +127,34 @@ static void fixture_path(char *buf, size_t size, const char *base, const char *s
     fprintf(stderr, "夹具：夹具目录的路径太长\n");
     exit(2);
   }
+}
+
+/* 把标准错误转到文件 path 上（之后写到标准错误的内容都进这个文件），返回原来的文件描述符，交给 stderr_restore */
+static int stderr_to_file(const char *path) {
+  fflush(stderr);
+  int saved = dup(2);
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (saved < 0 || fd < 0) fixture_error("不能把标准错误转到文件上", path);
+  dup2(fd, 2);
+  close(fd);
+  return saved;
+}
+
+static void stderr_restore(int saved) {
+  fflush(stderr);
+  dup2(saved, 2);
+  close(saved);
+}
+
+/* 文件 path 里含有 needle 的行数 */
+static int count_lines_with(const char *path, const char *needle) {
+  FILE *f = fopen(path, "r");
+  if (!f) fixture_error("打不开记录标准错误的文件", path);
+  char line[512];
+  int n = 0;
+  while (fgets(line, sizeof line, f)) if (strstr(line, needle)) n++;
+  fclose(f);
+  return n;
 }
 
 /* 建出 path 的各级目录（path 的最后一段是文件名，不建） */
@@ -277,44 +309,105 @@ static void section_3_4(void) {
   fwd("E-11", "", "/var/log/app.log", 0, NULL, NULL);
 
   config_none();
-  /* 现行行为（F-05）：$IMAGE 为空时，第 3 条把 $HOME_REAL/.hue/… 翻译到文件系统顶层的物理路径。是否修改另行决定 */
-  fwd("E-12", "/storage/Users/currentUser", "/.hue/img1/x", 1, "", "/img1/x");
-  /* 前置条件：运行测试的电脑上没有 /usr/local/bin/neither（没有镜像时，下层按物理路径判断文件在不在） */
+  /* E-12，按 PB-18：没有镜像时第 3 条（$HOME_REAL/.hue/…）不生效，路径不变（原来的现行行为 F-05 是输出 /img1/x） */
+  fwd("E-12", "/storage/Users/currentUser", "/.hue/img1/x", 0, NULL, NULL);
+  /* E-13，按 PB-18：没有镜像时第 2 条仍然指向上层目录，但不再检查物理的 /usr/local/… 有没有同名路径，
+   * 所以不再要求运行测试的电脑上没有 /usr/local/bin/neither；预期结果与修改之前相同 */
   fwd("E-13", "/storage/Users/currentUser", "/usr/local/bin/neither", 1,
       "/tmp/hue-job-home", "/.hue-upper/usr/local/bin/neither");
 
   config_all();
   fwd("E-14", "", "/", 1, image_root, "/");
-  /* 现行行为（F-04）：路径里的 .. 不做规范化。是否修改另行决定 */
+  /* 现行行为（F-04）：其余的 .. 不做规范化，交给内核按物理路径解析。是否修改另行决定 */
   fwd("E-15", "", "/root/../etc/passwd", 1, job_home, "/../etc/passwd");
-  /* 现行行为（F-04）：. 和 .. 在匹配之后原样保留。是否修改另行决定 */
+  /* E-16，按 PB-07 第一步：匹配规则之前先去掉「.」这一段、合并连续的斜杠、去掉紧跟在根后面的「..」，其余的「..」
+   * 保持原样。/./root/.x 先变成 /root/.x，再按 /root 的规则翻译（原来的预期结果是 $IMAGE/./root/.x）；
+   * 新增的输入 /../root/.x 同样变成 /root/.x */
   fwd("E-16", "", "/bin/../x", 1, image_root, "/bin/../x");
-  fwd("E-16", "", "/./root/.x", 1, image_root, "/./root/.x");
+  fwd("E-16", "", "/./root/.x", 1, job_home, "/.x");
   fwd("E-16", "", "/x/../root/.x", 1, image_root, "/x/../root/.x");
-  fwd("E-17", "", "//bin/sh", 1, image_root, "//bin/sh");
-  fwd("E-17", "", "/bin//sh", 1, image_root, "/bin//sh");
+  fwd("E-16", "", "/../root/.x", 1, job_home, "/.x");
+  /* E-17，按 PB-07 第一步：连续的斜杠合成一个（原来的预期结果是 $IMAGE//bin/sh、$IMAGE/bin//sh）；
+   * 新增的输入 /bin//sh/ 说明结尾的斜杠保留 */
+  fwd("E-17", "", "//bin/sh", 1, image_root, "/bin/sh");
+  fwd("E-17", "", "/bin//sh", 1, image_root, "/bin/sh");
+  fwd("E-17", "", "/bin//sh/", 1, image_root, "/bin/sh/");
 
-  /* E-18：4090 个字符的路径，/ 加 4089 个 a。
-   * 现行行为（F-06）：$IMAGE 加原路径超过 PATH_MAX，输出被 snprintf 截断，没有报告。是否修改另行决定 */
+  /* E-18，按 PB-12：翻译结果放不进缓冲区时不截断，改为不改写——返回 0、输出原路径，并向标准错误打印一行日志。
+   * 原来的现行行为（F-06）是 4090 个字符的路径返回 1、输出被截断成 4095 个字符。
+   * 其余输入是边界：$IMAGE 加原路径、或者第 1 条规则里上层目录的路径，正好放得下的最长路径（改写，没有日志），
+   * 和比它长一个字符的路径（不改写，一行日志） */
   {
-    char in[PATH_MAX * 2], out[PATH_MAX];
+    char in[PATH_MAX * 2], out[PATH_MAX], want[PATH_MAX];
+    int saved, ret, ok;
     in[0] = '/';
     memset(in + 1, 'a', 4089);
     in[4090] = '\0';
-    int ret = translate_path(in, out, sizeof out);
-    int ok = ret == 1 && strlen(out) == PATH_MAX - 1 && strncmp(out, image_root, strlen(image_root)) == 0;
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    ok = ret == 0 && strcmp(out, in) == 0;
     record_result("E-18", ok);
     if (!ok)
-      printf("不符合 E-18：translate_path 输入 4090 个字符，预期返回 1、输出 %d 个字符；实际返回 %d、输出 %zu 个字符\n",
-             PATH_MAX - 1, ret, strlen(out));
+      printf("不符合 E-18：translate_path 输入 4090 个字符，预期返回 0、输出原路径；实际返回 %d、输出 %zu 个字符\n",
+             ret, strlen(out));
+    got_int("E-18", "输入 4090 个字符时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 1);
+
+    size_t n = PATH_MAX - 1 - strlen(image_root);   /* 正好放得下时原路径的长度 */
+    in[0] = '/';
+    memset(in + 1, 'a', n - 1);
+    in[n] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    join(want, sizeof want, image_root, in);
+    record("E-18", "translate_path", in, ret, out, 1, want);
+    got_int("E-18", "正好放得下时标准错误里说明路径过长的行数", count_lines_with(stderr_file, "path too long"), 0);
+
+    in[n] = 'a';
+    in[n + 1] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    record("E-18", "translate_path", in, ret, out, 0, in);
+    got_int("E-18", "比正好放得下长一个字符时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 1);
+
+    /* 第 1 条规则（$HOME_REAL/usr/local/…）：上层目录里的路径正好放得下时照常改写，长一个字符时不改写 */
+    size_t k = PATH_MAX - 1 - strlen(g_ov_upper) - strlen("/usr/local/");
+    size_t in_len = join(in, sizeof in, home_real, "/usr/local/");
+    memset(in + in_len, 'a', k);
+    in[in_len + k] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    join(want, sizeof want, g_ov_upper, in + strlen(home_real));
+    record("E-18", "translate_path", in, ret, out, 1, want);
+    got_int("E-18", "第 1 条规则的路径正好放得下时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 0);
+
+    in[in_len + k] = 'a';
+    in[in_len + k + 1] = '\0';
+    saved = stderr_to_file(stderr_file);
+    ret = translate_path(in, out, sizeof out);
+    stderr_restore(saved);
+    record("E-18", "translate_path", in, ret, out, 0, in);
+    got_int("E-18", "第 1 条规则的路径比正好放得下长一个字符时标准错误里说明路径过长的行数",
+            count_lines_with(stderr_file, "path too long"), 1);
   }
 
-  /* 现行行为（F-03）：第 2、3、7 条规则只比较前缀，不看前缀后面是什么字符。是否修改另行决定 */
-  fwd("E-19", image_root, "x/y", 0, NULL, NULL);
-  fwd("E-20", home_real, "X", 0, NULL, NULL);
-  fwd("E-21", home_real, "/usr/localx", 1, job_home, "/.hue-upper/usr/localx");
-  fwd("E-21", home_real, "/.huex", 1, image_root, "x");
-  fwd("E-21", home_real, "/.hue-img/x", 1, image_root, "-img/x");
+  /* E-19 到 E-21，按 PB-17：以 $HOME_REAL、$HOME_REAL/usr/local、$HOME_REAL/.hue、$IMAGE 开头的判断都要求前缀后面是
+   * 结尾或 /。原来的现行行为（F-03）是只比较前缀：E-19 返回 0、输出不变；E-20 返回 0、输出不变；E-21 的三个输入
+   * 依次输出 $JOB_HOME/.hue-upper/usr/localx、$IMAGE 加 x、$IMAGE-img/x */
+  char image_xy[PATH_MAX + 4], home_real_x[PATH_MAX + 4];
+  join(image_xy, sizeof image_xy, image_root, "x/y");
+  join(home_real_x, sizeof home_real_x, home_real, "X");
+  fwd("E-19", image_root, "x/y", 1, image_root, image_xy);
+  fwd("E-20", home_real, "X", 1, image_root, home_real_x);
+  fwd("E-21", home_real, "/usr/localx", 0, NULL, NULL);
+  fwd("E-21", home_real, "/.huex", 0, NULL, NULL);
+  fwd("E-21", home_real, "/.hue-img/x", 0, NULL, NULL);
 
   fwd("E-22", "", "/procx", 1, image_root, "/procx");
   fwd("E-22", "", "/libx", 1, image_root, "/libx");
@@ -342,7 +435,10 @@ static void section_3_4(void) {
   /* HUE_HOME_REAL 设成默认值以外的值：config_all 设的 home-real 就是 */
   config_all();
   fwd("E-26", home_real, "/a", 0, NULL, NULL);
-  fwd("E-26", home_real, "x", 0, NULL, NULL);
+  /* E-26 的第二个输入，按 PB-17：$HOME_REAL 后面紧跟 x 的路径与 E-20 是同一种情况，不再返回 0 */
+  char home_real_x_lower[PATH_MAX + 4];
+  join(home_real_x_lower, sizeof home_real_x_lower, home_real, "x");
+  fwd("E-26", home_real, "x", 1, image_root, home_real_x_lower);
 
   config_none();
   got_string("E-27", "HUE_JOB_HOME 的默认值", g_job_home, "/tmp/hue-job-home");
@@ -373,42 +469,49 @@ static void section_3_6(void) {
   rev("G-01", job_home, "", 1, "", "/root");
   rev("G-02", job_tmp, "/run1", 1, "", "/tmp/run1");
   rev("G-02", job_tmp, "", 1, "", "/tmp");
-  rev("G-03", image_root, "/storage/Users/currentUser/proj", 1, "", "/proj");
-  rev("G-03", image_root, "/storage/Users/currentUser", 1, "", "");
+  /* G-03，按 PB-16：删掉了「以 $IMAGE/storage/Users/currentUser 开头就去掉前缀」这一条，这类路径改由「以 $IMAGE 开头」
+   * 的一条处理，去掉 $IMAGE 之后是 /storage/Users/currentUser/… */
+  rev("G-03", image_root, "/storage/Users/currentUser/proj", 1, "", "/storage/Users/currentUser/proj");
+  rev("G-03", image_root, "/storage/Users/currentUser", 1, "", "/storage/Users/currentUser");
   rev("G-04", image_root, "/usr/bin", 1, "", "/usr/bin");
-  /* 现行行为（F-01）：$IMAGE 本身反向翻译成空字符串。是否修改另行决定 */
-  rev("G-05", image_root, "", 1, "", "");
+  /* G-05，按 PB-15：去掉 $IMAGE 之后什么也不剩时输出 /（原来的现行行为 F-01 是输出空串） */
+  rev("G-05", image_root, "", 1, "", "/");
   rev("G-06", job_home, "x/y", 0, NULL, NULL);
   rev("G-06", image_root, "x/y", 0, NULL, NULL);
   rev("G-07", "", "/other/path", 0, NULL, NULL);
   rev("G-07", "", "/proc/self", 0, NULL, NULL);
 
   config_none();
-  /* 现行行为（F-02）：没有镜像时，真实 HOME 之下的物理路径也被去掉前缀，而正向翻译对它不改写，两边不互逆。
-   * 是否修改另行决定 */
-  rev("G-08", "", "/storage/Users/currentUser/proj", 1, "", "/proj");
-  rev("G-08", "", "/storage/Users/currentUser", 1, "", "");
+  /* G-08，按 PB-16：没有镜像时真实 HOME 之下的物理路径不再被去掉前缀，路径不变，与正向翻译一致
+   * （原来的现行行为 F-02 是输出 /proj 和空串） */
+  rev("G-08", "", "/storage/Users/currentUser/proj", 0, NULL, NULL);
+  rev("G-08", "", "/storage/Users/currentUser", 0, NULL, NULL);
 
   config_all();
   rev("G-09", job_home, "/.hue-upper/usr/local/bin/x", 1, "", "/root/.hue-upper/usr/local/bin/x");
 
   config_none();
-  /* 现行行为（F-02），原因同 G-08 */
-  rev("G-10", "", "/storage/Users/currentUser/usr/local/x", 1, "", "/usr/local/x");
+  /* G-10，按 PB-16：原因同 G-08（原来的现行行为 F-02 是输出 /usr/local/x） */
+  rev("G-10", "", "/storage/Users/currentUser/usr/local/x", 0, NULL, NULL);
 }
 
-/* 第 3.11 节的 D-03：HUE_TRACE_DEBUG 设成空串或 0 也打开日志。
- * 现行行为（F-10）：只看这个变量有没有设置。是否修改另行决定 */
+/* 第 3.11 节的 D-03：HUE_TRACE_DEBUG 设成空串或 0 时关闭日志。
+ * D-03，按 PB-20：没有设置、空串和 0 都是关闭，其他取值打开。
+ * 原来的现行行为（F-10）是只看这个变量有没有设置，空串和 0 也打开 */
 static void case_d_03(void) {
   setenv("HUE_TRACE_DEBUG", "", 1);
   load_config();
-  got_int("D-03", "HUE_TRACE_DEBUG 设成空串时 g_debug", g_debug, 1);
+  got_int("D-03", "HUE_TRACE_DEBUG 设成空串时 g_debug", g_debug, 0);
   setenv("HUE_TRACE_DEBUG", "0", 1);
   load_config();
-  got_int("D-03", "HUE_TRACE_DEBUG 设成 0 时 g_debug", g_debug, 1);
+  got_int("D-03", "HUE_TRACE_DEBUG 设成 0 时 g_debug", g_debug, 0);
   unsetenv("HUE_TRACE_DEBUG");
   load_config();
   got_int("D-03", "HUE_TRACE_DEBUG 不设时 g_debug", g_debug, 0);
+  setenv("HUE_TRACE_DEBUG", "1", 1);
+  load_config();
+  got_int("D-03", "HUE_TRACE_DEBUG 设成 1 时 g_debug", g_debug, 1);
+  unsetenv("HUE_TRACE_DEBUG");
 }
 
 int main(int argc, char **argv) {
@@ -422,6 +525,7 @@ int main(int argc, char **argv) {
   fixture_path(job_home, sizeof job_home, base, "/job-home");
   fixture_path(job_tmp, sizeof job_tmp, base, "/job-tmp");
   fixture_path(home_real, sizeof home_real, base, "/home-real");
+  fixture_path(stderr_file, sizeof stderr_file, base, "/stderr.txt");
   fixture_path(lo_only, sizeof lo_only, base, "/image/usr/local/bin/lo-only");
   fixture_path(lo_both, sizeof lo_both, base, "/image/usr/local/bin/both");
   fixture_path(up_only, sizeof up_only, base, "/job-home/.hue-upper/usr/local/bin/up-only");
