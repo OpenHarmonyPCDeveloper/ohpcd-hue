@@ -19,3 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After `cd /`, `getcwd` returns `/` instead of an empty string: the reverse translation
   outputs `/` when nothing is left after the image root is removed from the physical
   path (PB-15).
+- The reverse translation for `getcwd` no longer removes the prefix
+  `$IMAGE/storage/Users/currentUser`; no forward rule ever translated a path to
+  that directory. Such a physical path now translates to
+  `/storage/Users/currentUser/…`, and without `HUE_IMAGE_ROOT` it is left unchanged,
+  which agrees with the forward translation (PB-16).

@@ -138,12 +138,8 @@ int reverse_translate(const char *phys, char *out, size_t outsz) {
   if (tl && strncmp(phys, g_job_tmp, tl) == 0 && (phys[tl] == 0 || phys[tl] == '/')) {
     snprintf(out, outsz, "/tmp%s", phys + tl); return 1;
   }
-  char lo[PATH_MAX];
-  snprintf(lo, sizeof(lo), "%s/storage/Users/currentUser", g_image_root);
-  size_t ll = strlen(lo);
-  if (ll && strncmp(phys, lo, ll) == 0 && (phys[ll] == 0 || phys[ll] == '/')) {
-    snprintf(out, outsz, "%s", phys + ll); return 1;
-  }
+  /* 没有单独处理 $IMAGE/storage/Users/currentUser 的一条：正向翻译不把任何路径翻译到它之下，这类路径按「以 $IMAGE
+   * 开头」处理（PB-16） */
   if (il && strncmp(phys, g_image_root, il) == 0 && (phys[il] == 0 || phys[il] == '/')) {
     /* 去掉 $IMAGE 之后什么也不剩（cd / 之后 getcwd 的结果）时输出 /（PB-15） */
     snprintf(out, outsz, "%s", phys[il] ? phys + il : "/"); return 1;

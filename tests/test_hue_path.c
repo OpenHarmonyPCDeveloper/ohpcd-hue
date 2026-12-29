@@ -374,8 +374,10 @@ static void section_3_6(void) {
   rev("G-01", job_home, "", 1, "", "/root");
   rev("G-02", job_tmp, "/run1", 1, "", "/tmp/run1");
   rev("G-02", job_tmp, "", 1, "", "/tmp");
-  rev("G-03", image_root, "/storage/Users/currentUser/proj", 1, "", "/proj");
-  rev("G-03", image_root, "/storage/Users/currentUser", 1, "", "");
+  /* G-03，按 PB-16：删掉了「以 $IMAGE/storage/Users/currentUser 开头就去掉前缀」这一条，这类路径改由「以 $IMAGE 开头」
+   * 的一条处理，去掉 $IMAGE 之后是 /storage/Users/currentUser/… */
+  rev("G-03", image_root, "/storage/Users/currentUser/proj", 1, "", "/storage/Users/currentUser/proj");
+  rev("G-03", image_root, "/storage/Users/currentUser", 1, "", "/storage/Users/currentUser");
   rev("G-04", image_root, "/usr/bin", 1, "", "/usr/bin");
   /* G-05，按 PB-15：去掉 $IMAGE 之后什么也不剩时输出 /（原来的现行行为 F-01 是输出空串） */
   rev("G-05", image_root, "", 1, "", "/");
@@ -385,17 +387,17 @@ static void section_3_6(void) {
   rev("G-07", "", "/proc/self", 0, NULL, NULL);
 
   config_none();
-  /* 现行行为（F-02）：没有镜像时，真实 HOME 之下的物理路径也被去掉前缀，而正向翻译对它不改写，两边不互逆。
-   * 是否修改另行决定 */
-  rev("G-08", "", "/storage/Users/currentUser/proj", 1, "", "/proj");
-  rev("G-08", "", "/storage/Users/currentUser", 1, "", "");
+  /* G-08，按 PB-16：没有镜像时真实 HOME 之下的物理路径不再被去掉前缀，路径不变，与正向翻译一致
+   * （原来的现行行为 F-02 是输出 /proj 和空串） */
+  rev("G-08", "", "/storage/Users/currentUser/proj", 0, NULL, NULL);
+  rev("G-08", "", "/storage/Users/currentUser", 0, NULL, NULL);
 
   config_all();
   rev("G-09", job_home, "/.hue-upper/usr/local/bin/x", 1, "", "/root/.hue-upper/usr/local/bin/x");
 
   config_none();
-  /* 现行行为（F-02），原因同 G-08 */
-  rev("G-10", "", "/storage/Users/currentUser/usr/local/x", 1, "", "/usr/local/x");
+  /* G-10，按 PB-16：原因同 G-08（原来的现行行为 F-02 是输出 /usr/local/x） */
+  rev("G-10", "", "/storage/Users/currentUser/usr/local/x", 0, NULL, NULL);
 }
 
 /* 第 3.11 节的 D-03：HUE_TRACE_DEBUG 设成空串或 0 也打开日志。
