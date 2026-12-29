@@ -50,15 +50,19 @@ int translate_path(const char *orig, char *out, size_t outsz) {
     if (strncmp(rel, "/usr/local", 10) == 0 && (rel[10] == '\0' || rel[10] == '/')) {
       char up[PATH_MAX], lo[PATH_MAX];
       snprintf(up, PATH_MAX, "%s%s", g_ov_upper, rel);
-      /* lower=镜像 rootfs 直连（曾误拼 /storage/Users/currentUser 中间层——
-       * 镜像 COPY 布局在 <root>/usr/local，中间层不存在致 open 恒 ENOENT） */
-      snprintf(lo, PATH_MAX, "%s%s", g_image_root, rel);
       if (access(up, F_OK) == 0) { snprintf(out, outsz, "%s", up); return 1; }
-      if (access(lo, F_OK) == 0) { snprintf(out, outsz, "%s", lo); return 1; }
+      /* lower=镜像 rootfs 直连（曾误拼 /storage/Users/currentUser 中间层——
+       * 镜像 COPY 布局在 <root>/usr/local，中间层不存在致 open 恒 ENOENT）。
+       * 没有镜像（HUE_IMAGE_ROOT 为空）时不检查下层（PB-18） */
+      if (g_image_root[0]) {
+        snprintf(lo, PATH_MAX, "%s%s", g_image_root, rel);
+        if (access(lo, F_OK) == 0) { snprintf(out, outsz, "%s", lo); return 1; }
+      }
       snprintf(out, outsz, "%s%s", g_ov_upper, rel);  /* 新文件 → upper */
       return 1;
     }
-    if (strncmp(rel, "/.hue", 5) == 0 && (rel[5] == '\0' || rel[5] == '/')) {
+    /* ~/.hue/ 只读飞地——透传到镜像存储区。没有镜像时这一条不生效，落到下面「其余路径不变」（PB-18） */
+    if (g_image_root[0] && strncmp(rel, "/.hue", 5) == 0 && (rel[5] == '\0' || rel[5] == '/')) {
       /* ~/.hue/ 只读飞地——透传到镜像存储区 */
       snprintf(out, outsz, "%s%s", g_image_root, rel + 5);
       return 1;

@@ -28,3 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `$HOME_REAL/usr/local`, `$HOME_REAL/.hue` or `$IMAGE` when the prefix is followed by
   `/` or by the end of the path. Paths such as `$HOME_REALX` or `$IMAGEx` are no longer
   mistaken for paths under `$HOME_REAL` or `$IMAGE` (PB-17).
+- Without `HUE_IMAGE_ROOT`, `$HOME_REAL/.hue/…` is no longer translated to a physical
+  path at the top level of the file system but is left unchanged, and for
+  `$HOME_REAL/usr/local/…` the physical `/usr/local/…` is no longer checked for the
+  path; it goes to the upper directory as before (PB-18).

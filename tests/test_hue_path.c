@@ -278,9 +278,10 @@ static void section_3_4(void) {
   fwd("E-11", "", "/var/log/app.log", 0, NULL, NULL);
 
   config_none();
-  /* 现行行为（F-05）：$IMAGE 为空时，第 3 条把 $HOME_REAL/.hue/… 翻译到文件系统顶层的物理路径。是否修改另行决定 */
-  fwd("E-12", "/storage/Users/currentUser", "/.hue/img1/x", 1, "", "/img1/x");
-  /* 前置条件：运行测试的电脑上没有 /usr/local/bin/neither（没有镜像时，下层按物理路径判断文件在不在） */
+  /* E-12，按 PB-18：没有镜像时第 3 条（$HOME_REAL/.hue/…）不生效，路径不变（原来的现行行为 F-05 是输出 /img1/x） */
+  fwd("E-12", "/storage/Users/currentUser", "/.hue/img1/x", 0, NULL, NULL);
+  /* E-13，按 PB-18：没有镜像时第 2 条仍然指向上层目录，但不再检查物理的 /usr/local/… 有没有同名路径，
+   * 所以不再要求运行测试的电脑上没有 /usr/local/bin/neither；预期结果与修改之前相同 */
   fwd("E-13", "/storage/Users/currentUser", "/usr/local/bin/neither", 1,
       "/tmp/hue-job-home", "/.hue-upper/usr/local/bin/neither");
 
