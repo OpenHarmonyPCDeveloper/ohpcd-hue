@@ -4,14 +4,14 @@
 
 本文规定 ohpcd-hue 的一次发布怎样进行：从改动在本地 `main` 上评审通过，到北辰终端 PolarisTerm 能按取用记录拿到产物。内容包括步骤、需要老板批准的动作、产物清单与核对方法、版本号与变更记录的规矩、构建机定下来之前的过渡做法、发布记录和回退。编译、核对、签名本身的做法见[构建文档](build.zh-CN.md)，本文不重复。
 
-依据是本仓库提交 `f211261` 时的 `scripts/build.sh`、`docs/build`、`docs/architecture`（第 2.8、5.4、9.5 节）、`docs/requirements`（REQ-14、REQ-15、第 8.3 节）和 `docs/testing`（第 6 节），以及 PolarisTerm 本地副本（提交 `7559a50`）的 `deps/hue.json` 和 `tools/stage-hue.ps1`。写于 2026-12-29；本文只是方案，没有构建，没有签名，没有推送，没有发布。文中标为「建议」的做法，在老板对第 9 节的事项做出决定之前只是建议；仓库的文档和脚本已经确定的事实都注明依据。
+依据是本仓库提交 `a3d4773` 时的 `scripts/build.sh`、`docs/build`、`docs/architecture`（第 2.8、5.4、9.5 节）、`docs/requirements`（REQ-14、REQ-15、第 8.3 节）和 `docs/testing`（第 6 节），以及 PolarisTerm 本地副本（提交 `7559a50`）的 `deps/hue.json` 和 `tools/stage-hue.ps1`。写于 2026-12-29；本文只是方案，没有构建，没有签名，没有推送，没有发布。文中标为「建议」的做法，在老板对第 9 节的事项做出决定之前只是建议；仓库的文档和脚本已经确定的事实都注明依据。
 
 ## 1. 现状与用语
 
 **现状（2026-12-29）**
 
-- 版本号是 0.1.0（`VERSION` 文件）；`CHANGELOG.md` 只有空的 Unreleased 一节；没有标签，也没有 Release。
-- 本地 `main` 在 `f211261`，远程 `main` 在 `5b07126`，中间是已经合并到本地的几份文档。
+- 版本号是 0.1.0（`VERSION` 文件）；`CHANGELOG.md` 只有 Unreleased 一节，里面已经有 0.1.0 之后合并的改动；没有标签，也没有 Release。
+- 本地 `main` 在 `a3d4773`，远程 `main` 在 `5b07126`，中间是已经合并到本地的改动。
 - 写这份文档的电脑是 x86_64 的 Ubuntu，没有 DevEco Studio、OpenHarmony SDK 和签名材料：`scripts/build.sh` 和 `scripts/build.sh --check` 都以退出码 4 结束（`docs/testing.zh-CN.md` 第 1.3 节）。持续集成只检查脚本的语法和用法输出，并扫描入库的文件，不编译（`.github/workflows/ci.yml:17-22`）。所以现在产不出新的产物（第 6 节）。
 - PolarisTerm 按 `deps/hue.json` 里的版本和 SHA-256 取用两个产物。这份记录写的是版本 0.1.0，下载地址为空（`polaristerm/deps/hue.json:4-5`）；它记录的两个 SHA-256 对应本仓库的哪一次构建，没有核实（`docs/requirements.zh-CN.md` 第 6.4 节 P-1）。
 - 按本产品线的规矩，推送、打标签、建立 Release、改动 PolarisTerm 的 `deps/hue.json` 这四件事都只由发布岗位在老板批准之后执行。其中前三件要先得到同意，也是公司总体架构仓库的决定记录里的要求（转引自 `docs/requirements.zh-CN.md` 第 8.3 节）。
@@ -86,7 +86,7 @@
 | 文件（`dist/` 里） | 怎样产生 | 在 PolarisTerm 那边 | 核对方法 |
 |---|---|---|---|
 | `hue-init` | `scripts/build.sh` 或 `scripts/build.sh --sign` | 不直接使用；安装包里的是签名后的那一份 | `scripts/build.sh --check` 退出码 0；`dist/SHA256SUMS` 里有它的一行 |
-| `hue-init.signed` | 只有 `scripts/build.sh --sign` 生成 | 取用记录里名为 `hue-init` 的一项，记录的是这个文件的大小和 SHA-256；放进缓存目录或 Release 时文件名是 `hue-init` | `--sign` 的输出里有一行 `签名已核对：self-sign` 或 `签名已核对：certificate`（`scripts/build.sh:250-252`）；`dist/SHA256SUMS` 里有它的一行 |
+| `hue-init.signed` | 只有 `scripts/build.sh --sign` 生成 | 取用记录里名为 `hue-init` 的一项，记录的是这个文件的大小和 SHA-256；放进缓存目录或 Release 时文件名是 `hue-init` | `--sign` 的输出里有一行 `签名已核对：self-sign` 或 `签名已核对：certificate`（`scripts/build.sh:255-257`）；`dist/SHA256SUMS` 里有它的一行 |
 | `libhueshim.so` | `scripts/build.sh` 或 `scripts/build.sh --sign`；去留待定（第 5.3 节） | `libhueshim.so` | `scripts/build.sh --check` 退出码 0；`dist/SHA256SUMS` 里有它的一行 |
 | `SHA256SUMS` | 构建脚本写出，每行是「哈希、两个空格、文件名」 | 不取用。取用脚本在所用目录里看到它时，核对其中的哈希与文件一致（`polaristerm/tools/stage-hue.ps1:62-74`） | 在 `dist/` 里运行 `sha256sum -c SHA256SUMS`，每个文件都是 `OK` |
 
@@ -106,7 +106,7 @@
 | 4 | 在 `dist/` 里运行 `sha256sum -c SHA256SUMS` | 三个文件都是 `OK` |
 | 5 | 先把这次的 `dist/SHA256SUMS` 另存一份，再运行一次 `scripts/build.sh --sign`，比较两份 `SHA256SUMS`（建议） | 相同或不相同都记进发布记录，以最后一次的结果为准。同一台电脑上两次构建是否相同，没有核实过（`docs/testing.zh-CN.md` 第 3.12 节 B-12） |
 
-- `scripts/build.sh --sign` 必须是交出 `dist/` 之前最后一条构建命令。之后再运行不带参数的 `scripts/build.sh`，会留下与新的编译结果不对应的 `hue-init.signed`，`SHA256SUMS` 里也不再记它（`scripts/build.sh:294-301`）；取用脚本在同级目录或 `OHPCD_HUE_DIR` 指的目录里看到 `hue-init.signed` 就用它，哈希与记录不同时只提示（`polaristerm/tools/stage-hue.ps1:51-55`、`173-175`）。
+- `scripts/build.sh --sign` 必须是交出 `dist/` 之前最后一条构建命令。之后再运行不带参数的 `scripts/build.sh`，会留下与新的编译结果不对应的 `hue-init.signed`，`SHA256SUMS` 里也不再记它（`scripts/build.sh:299-306`）；取用脚本在同级目录或 `OHPCD_HUE_DIR` 指的目录里看到 `hue-init.signed` 就用它，哈希与记录不同时只提示（`polaristerm/tools/stage-hue.ps1:51-55`、`173-175`）。
 - 退出码：1 是编译、核对或签名失败；4 是在 DevEco Studio 里找不到要用的工具；5 是证书签名的环境变量没有给齐，或它指向的文件不存在（`docs/build.zh-CN.md` 第 5 节）。证书签名需要的环境变量见同一份文档的第 4 节，它们的取值不写进任何记录。
 
 ### 4.3 产物与工具版本的对应
@@ -134,7 +134,7 @@
 
 `libhueshim.so` 是否继续随安装包分发，等老板决定（`docs/requirements.zh-CN.md` 第 8.2 节）。决定之前，发布步骤按下面的规矩写，两种结果都适用：
 
-- 发布的文件以构建脚本在发布提交上产出的为准。本文写成「两个产物」，是脚本现在的做法（`scripts/build.sh:270-271`）；脚本改了，步骤里的文件随之变化，步骤本身不变。
+- 发布的文件以构建脚本在发布提交上产出的为准。本文写成「两个产物」，是脚本现在的做法（`scripts/build.sh:275-276`）；脚本改了，步骤里的文件随之变化，步骤本身不变。
 - 决定之前发布的每个版本都带 `libhueshim.so`，发布记录照常登记它，发布申请里写明它的去留还没有决定。
 - 决定停止分发时，先评审通过两类改动，再发布不带它的版本：本仓库里构建脚本不再编译和核对它，文档同步修改（`docs/architecture.zh-CN.md` 第 9.3 节的选项 1 或 2）；PolarisTerm 同步修改取用记录和取用脚本（`docs/requirements.zh-CN.md` 第 6.4 节 P-5）。取用脚本现在要求记录里至少有两个文件（`polaristerm/tools/stage-hue.ps1:46`），只删掉记录里的一项会使它停止。此后发布的版本只有 `hue-init` 一个产物。
 - 决定继续分发时，步骤不变。

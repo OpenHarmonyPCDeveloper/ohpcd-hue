@@ -23,7 +23,7 @@ scripts/build.sh
 
 | 产物 | 源文件 | 传给 `clang` 的参数（`<sysroot>` 是 SDK 的 sysroot 目录） |
 |---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2` |
+| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -D__MUSL__ -O2 -fPIC -shared -ldl` |
 
 - 两个产物都是 AArch64 的 ELF 文件，动态链接系统的 `libc.so`。`hue-init` 是可执行文件，程序解释器是 `/lib/ld-musl-aarch64.so.1`；`libhueshim.so` 是共享库。
