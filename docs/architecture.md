@@ -22,7 +22,7 @@ Besides these, the repository holds the build, check and signing script `scripts
 **What it is not.**
 
 - Not the management part of a container engine: the image registry, building, the job list and resource monitoring are not in this repository (`polaristerm/src/main/hue.ts:1-12`, `polaristerm/src/preload/index.ts:128-147`).
-- Not a command-line tool: `hue-init` has a single form of use and no subcommands (`runtime/hue_init.c:13`, `264-267`).
+- Not a command-line tool: `hue-init` has a single form of use, running one program, and no subcommands; `--version` only prints the version (section 5.5; `runtime/hue_init.c:13`, `264-267`).
 - Not a security boundary: it does not change the identity or privileges of a process and has no namespaces, mount points or chroot; several system directories and the real home directory are handed to the kernel under their original paths (section 7.3). The documentation of PolarisTerm also states that "the HUE environment runs with the application's own privileges" (`polaristerm/docs/security.zh-CN.md:108`).
 - AArch64 only: the code uses `struct user_pt_regs` and `asm/ptrace.h` (`runtime/hue_init.c:45`, `55`, `216`, `255`), and its system call numbers are the AArch64 ones (`runtime/hue_init.c:80-93`).
 - Not compiled in continuous integration: `.github/workflows/ci.yml:20-32` runs ten commands that check the syntax, the usage output and the exit codes of the build script, scan the committed files, run the tests of the scanner and the host-side unit tests, check the syntax of `runtime/hue_init.c` and of the shim, and check that the Chinese and English documents are paired (section 7.2, item 13).
@@ -34,7 +34,7 @@ Besides these, the repository holds the build, check and signing script `scripts
 ### 2.1 How hue-init starts
 
 <!-- Start-up and trace options: runtime/hue_init.c (main, lines 263-297). -->
-1. Without a command it prints the usage and exits with code 1 (`runtime/hue_init.c:264-267`).
+1. Without a command it prints the usage and exits with code 1 (`runtime/hue_init.c:264-267`). When the first argument is `--version`, it prints one line with the version of the runtime and the version of the interface on standard output and exits with code 0; it reads no environment variables and does not start the traced program (section 5.5).
 2. It reads the environment variables, each once. When one of the values does not fit, it prints one line on standard error that names the variable and exits with code 1 without starting the traced program (sections 2.4 and 2.6; `runtime/hue_path.c:25-61`, `runtime/hue_init.c:268`).
 3. It calls `fork`. When that fails the exit code is 1 (`runtime/hue_init.c:270-271`).
 4. The child calls `PTRACE_TRACEME` (exit code 126 when it fails), sends itself `SIGSTOP`, then runs the command with `execvp` (exit code 127 when that fails) (`runtime/hue_init.c:273-283`). The child inherits the environment of the parent.
@@ -79,6 +79,7 @@ It follows that the toggle table is what actually does the work: the first stop 
 <!-- Exit codes: runtime/hue_init.c (main, lines 263-316). -->
 | Exit code | When | Basis |
 |---|---|---|
+| 0 | The first argument is `--version`: one line with the version of the runtime and the version of the interface is printed on standard output (section 5.5); no environment variables are read and the traced program is not started | `runtime/hue_init.c` (`main`) |
 | 1 | No command given; `fork` failed | `runtime/hue_init.c:264-267`, `270-271` |
 | 1 | One of the environment variables has a value that does not fit while they are read. `fork` has not been called yet, so the traced program is not started; one line on standard error names the variable (section 2.6) | `runtime/hue_path.c:40-46`, `48-53`; `runtime/hue_init.c:268` |
 | 126 | `PTRACE_TRACEME` failed in the child | `runtime/hue_init.c:274-277` |
@@ -122,7 +123,7 @@ PolarisTerm does not use the shim when it runs jobs today: before running throug
 <!-- Compiler arguments: scripts/build.sh, lines 200, 275 and 276. -->
 | Artifact | Source file | Compiler arguments | Basis |
 |---|---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c`, `runtime/hue_path.c` | `--target=aarch64-linux-ohos`, `--sysroot=<the SDK's sysroot>`, `-O2` | `scripts/build.sh:200`, `275` |
+| `dist/hue-init` | `runtime/hue_init.c`, `runtime/hue_path.c` | `--target=aarch64-linux-ohos`, `--sysroot=<the SDK's sysroot>`, `-O2`, `-DHUE_VERSION="<the content of the VERSION file>"` | `scripts/build.sh:200`, `275` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | The same, plus `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:276` |
 
 The freshly compiled files are first checked in a temporary directory: the architecture is ELF64, little endian, AArch64; the program interpreter of `hue-init` is `/lib/ld-musl-aarch64.so.1`; they depend only on `libc.so`; `hue-init` exports no symbols of its own but keeps its symbol table, and `libhueshim.so` exports exactly the 26 shim functions (`scripts/build.sh:125-188`). Only files that pass are written to `dist/`, and `dist/SHA256SUMS` is written as well (`scripts/build.sh:277-295`).
@@ -256,9 +257,9 @@ The first two are local builds: the files are used as they are, and a SHA-256 th
 
 ### 5.5 What has to stay compatible
 
-PolarisTerm depends on the following; changing any of it means changing PolarisTerm at the same time and building a new package:
+PolarisTerm depends on the following; changing any of it means changing PolarisTerm at the same time and building a new package. These five items are the content of version 1 of the `hue-init` interface, which is the interface version printed by `--version`; how changes are classified is described in section 4.3 of the [continuous integration flow](ci-flow.md):
 
-1. The command line `hue-init <command> [args...]`, and the exit code convention: the exit code of the first child, or 128 plus the signal number when it is killed by a signal (`runtime/hue_init.c:11`, `13`).
+1. The command line `hue-init <command> [args...]`, and the exit code convention: the exit code of the first child, or 128 plus the signal number when it is killed by a signal (`runtime/hue_init.c:11`, `13`). When the first argument is `--version`, `hue-init` is used in one other way: it prints one line, `hue-init runtime=<version of the runtime> interface=<version of the interface>`, on standard output (for runtime version 0.1.0: `hue-init runtime=0.1.0 interface=1`) and exits with code 0. It reads no environment variables and does not start the traced program. The version of the runtime is the content of the `VERSION` file at the repository root, which `scripts/build.sh` compiles into the program (section 2.8); the version of the interface is the version number of the five items in this section, now 1. The two versions are the text after `runtime=` and after `interface=` up to the next space, so they can be taken from the line by simple text matching. The line is only an aid for troubleshooting; the runtime is still verified by its SHA-256.
 2. The names and meanings of the environment variables `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP`, `HUE_HOME_REAL` and `HUE_TRACE_DEBUG` (section 5.3).
 3. The translation rules PolarisTerm relies on explicitly: `/bin`, `/usr/bin` and `/usr/local/` are translated into the image, and a job's `PATH` contains only these (`polaristerm/src/main/hue.ts:769-773`); `/root` is translated to `$JOB_HOME`, and PolarisTerm writes the welcome and help files of terminal sessions into `$JOB_HOME/.hue/` (`polaristerm/src/main/hue.ts:867-903`); `$HOME_REAL/usr/local` prefers the upper directory (`polaristerm/src/main/hue.ts:693-700`); the other paths under `$HOME_REAL` are left unchanged, and the `HOME` and `PWD` of a terminal session are the real home directory (`polaristerm/src/main/hue.ts:853-854`).
 4. The shape of the artifact: an AArch64 executable whose program interpreter is `/lib/ld-musl-aarch64.so.1` and which depends only on `libc.so` (`scripts/build.sh:139-156`); carrying a code signature (`docs/image-spec.zh-CN.md:9`).

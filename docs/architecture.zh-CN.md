@@ -22,7 +22,7 @@
 **不是什么。**
 
 - 不是容器引擎的管理部分：镜像仓库、构建、任务列表、资源监控都不在本仓库（`polaristerm/src/main/hue.ts:1-12`、`polaristerm/src/preload/index.ts:128-147`）。
-- 不是命令行工具：`hue-init` 只有一种用法，没有子命令（`runtime/hue_init.c:13`、`264-267`）。
+- 不是命令行工具：`hue-init` 只有运行一个程序这一种用法，没有子命令；`--version` 只打印版本（第 5.5 节；`runtime/hue_init.c:13`、`264-267`）。
 - 不是安全边界：它不改变进程的身份和权限，没有命名空间、挂载点或 chroot；若干系统目录和真实主目录按原路径交给内核（第 7.3 节）。PolarisTerm 的文档也写明「HUE 环境以应用自己的权限运行」（`polaristerm/docs/security.zh-CN.md:108`）。
 - 只支持 AArch64：代码使用 `struct user_pt_regs` 和 `asm/ptrace.h`（`runtime/hue_init.c:45`、`55`、`216`、`255`），系统调用编号也按 AArch64 写（`runtime/hue_init.c:80-93`）。
 - 持续集成不编译：`.github/workflows/ci.yml:20-32` 运行十条命令，检查构建脚本的语法、用法输出和退出码，扫描入库的文件，运行扫描脚本的测试和宿主侧的单元测试，对 `runtime/hue_init.c` 和垫片做语法检查，检查中英文文档配对（第 7.2 节第 13 条）。
@@ -34,7 +34,7 @@
 ### 2.1 hue-init 的启动流程
 
 <!-- 启动流程与跟踪选项：runtime/hue_init.c（main，第 263–297 行）。 -->
-1. 没有给出命令时打印用法，退出码 1（`runtime/hue_init.c:264-267`）。
+1. 没有给出命令时打印用法，退出码 1（`runtime/hue_init.c:264-267`）。第一个参数是 `--version` 时，向标准输出打印一行运行时的版本和接口的版本，以退出码 0 结束，不读环境变量，也不启动被跟踪的程序（第 5.5 节）。
 2. 读环境变量，每个变量只读一次；有一个值放不下时，向标准错误打印一行写明变量名，以退出码 1 结束，不启动被跟踪的程序（第 2.4、2.6 节；`runtime/hue_path.c:25-61`、`runtime/hue_init.c:268`）。
 3. `fork`。失败时退出码 1（`runtime/hue_init.c:270-271`）。
 4. 子进程调用 `PTRACE_TRACEME`，失败时退出码 126；给自己发 `SIGSTOP`；用 `execvp` 运行命令，失败时退出码 127（`runtime/hue_init.c:273-283`）。子进程继承父进程的环境变量。
@@ -79,6 +79,7 @@
 <!-- 退出码：runtime/hue_init.c（main，第 263–316 行）。 -->
 | 退出码 | 何时 | 依据 |
 |---|---|---|
+| 0 | 第一个参数是 `--version`：向标准输出打印一行运行时的版本和接口的版本（第 5.5 节），不读环境变量，不启动被跟踪的程序 | `runtime/hue_init.c`（`main`） |
 | 1 | 没有给出命令；`fork` 失败 | `runtime/hue_init.c:264-267`、`270-271` |
 | 1 | 读环境变量时有一个值放不下。这时还没有 `fork`，被跟踪的程序没有启动，标准错误上有一行写明是哪个变量（第 2.6 节） | `runtime/hue_path.c:40-46`、`48-53`；`runtime/hue_init.c:268` |
 | 126 | 子进程 `PTRACE_TRACEME` 失败 | `runtime/hue_init.c:274-277` |
@@ -122,7 +123,7 @@ PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删�
 <!-- 编译参数：scripts/build.sh 第 200、275、276 行。 -->
 | 产物 | 源文件 | 编译参数 | 依据 |
 |---|---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos`、`--sysroot=<SDK 的 sysroot>`、`-O2` | `scripts/build.sh:200`、`275` |
+| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos`、`--sysroot=<SDK 的 sysroot>`、`-O2`、`-DHUE_VERSION="<VERSION 文件的内容>"` | `scripts/build.sh:200`、`275` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | 同上，另加 `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:276` |
 
 新编译的文件先在临时目录里核对：架构是 ELF64、小端、AArch64；`hue-init` 的程序解释器是 `/lib/ld-musl-aarch64.so.1`；只依赖 `libc.so`；`hue-init` 不导出程序自己的符号但保留符号表，`libhueshim.so` 导出的正是 26 个垫片函数（`scripts/build.sh:125-188`）。核对通过才写进 `dist/`，并写出 `dist/SHA256SUMS`（`scripts/build.sh:277-295`）。
@@ -256,9 +257,9 @@ PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删�
 
 ### 5.5 必须保持兼容的部分
 
-PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重新出包：
+PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重新出包。这五条就是 `hue-init` 接口版本 1 的内容，`--version` 打印的接口版本指它；改动怎样分类见[持续集成流程](ci-flow.zh-CN.md)第 4.3 节：
 
-1. 命令行 `hue-init <命令> [参数…]`，以及退出码的约定：最初那个子进程的退出码，被信号终止时是 128 加信号编号（`runtime/hue_init.c:11`、`13`）。
+1. 命令行 `hue-init <命令> [参数…]`，以及退出码的约定：最初那个子进程的退出码，被信号终止时是 128 加信号编号（`runtime/hue_init.c:11`、`13`）。第一个参数是 `--version` 时是另一种用法：向标准输出打印一行 `hue-init runtime=<运行时的版本> interface=<接口的版本>`（例如运行时的版本是 0.1.0 时打印 `hue-init runtime=0.1.0 interface=1`），以退出码 0 结束，不读环境变量，不启动被跟踪的程序。运行时的版本是仓库根目录 `VERSION` 文件的内容，构建时由 `scripts/build.sh` 编进程序（第 2.8 节）；接口的版本是本节这五条的版本号，现在是 1。两个版本分别是 `runtime=` 和 `interface=` 后面到空格为止的文本，可以直接用文本匹配取出来。这一行只是方便排错，核对运行时仍然以 SHA-256 为准。
 2. 环境变量的名字和含义：`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`、`HUE_TRACE_DEBUG`（第 5.3 节）。
 3. 路径转换里 PolarisTerm 明确依赖的几条：`/bin`、`/usr/bin`、`/usr/local/` 翻译进镜像，任务的 `PATH` 只有这几处（`polaristerm/src/main/hue.ts:769-773`）；`/root` 翻译到 `$JOB_HOME`，PolarisTerm 往 `$JOB_HOME/.hue/` 里写终端会话的欢迎文件和帮助文件（`polaristerm/src/main/hue.ts:867-903`）；`$HOME_REAL/usr/local` 优先用上层目录（`polaristerm/src/main/hue.ts:693-700`）；`$HOME_REAL` 的其余路径不变，终端会话的 `HOME` 和 `PWD` 是真实主目录（`polaristerm/src/main/hue.ts:853-854`）。
 4. 产物形态：AArch64 可执行文件，程序解释器是 `/lib/ld-musl-aarch64.so.1`，只依赖 `libc.so`（`scripts/build.sh:139-156`）；带代码签名（`docs/image-spec.zh-CN.md:9`）。

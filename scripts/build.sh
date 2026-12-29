@@ -14,6 +14,9 @@
 #
 # 编译出来的文件先在临时目录里核对，核对通过的才放进 dist/；中途失败时 dist/ 保持原样。
 #
+# 运行时的版本号取自仓库根目录的 VERSION 文件，编译 hue-init 时用 -DHUE_VERSION="<版本号>" 传给编译器，
+# hue-init --version 把它和接口的版本打印成一行「hue-init runtime=<版本号> interface=<接口的版本>」。
+#
 # 签名（--sign）用 DevEco Studio 自带的 binary-sign-tool，约定与 ohpcd-runner 的 scripts/sign-ohos.sh 相同：
 #   自签（缺省）  没有给出证书变量时用 -selfSign 1。打进安装包的 hue-init 是自签名的。
 #   证书签名      同时给出下面三个环境变量时启用，变量名与 ohpcd-runner 相同：
@@ -272,7 +275,16 @@ case "$mode" in
     work="$(mktemp -d "${TMPDIR:-/tmp}/ohpcd-hue-build.XXXXXX")" || die "建不了临时目录" 1
     trap 'rm -rf "$work"' EXIT
 
-    compile "$work/hue-init" -O2 -- "$root/runtime/hue_init.c" "$root/runtime/hue_path.c" "$root/runtime/hue_pidtab.c"
+    # 运行时的版本号：VERSION 文件的内容，去掉回车。只接受数字、字母、点、加号和减线组成的版本号，
+    # 它要放进 -DHUE_VERSION="…" 里交给编译器
+    [ -f "$root/VERSION" ] || die "找不到仓库根目录的 VERSION 文件" 1
+    version="$(tr -d '\r' < "$root/VERSION")"
+    case "$version" in
+      ''|*[!0-9A-Za-z.+-]*) die "VERSION 文件的内容不是版本号：只能是数字、字母、点、加号和减线" 1 ;;
+    esac
+    echo "==> 运行时的版本号：$version（VERSION 文件）"
+
+    compile "$work/hue-init" -O2 "-DHUE_VERSION=\"$version\"" -- "$root/runtime/hue_init.c" "$root/runtime/hue_path.c" "$root/runtime/hue_pidtab.c"
     compile "$work/libhueshim.so" -D__MUSL__ -O2 -fPIC -shared -ldl -- "$root/runtime/hue_shim.c"
     check_outputs "$work" || die "刚编译出的产物不符合预期，dist/ 没有改动" 1
 

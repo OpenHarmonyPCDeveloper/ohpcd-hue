@@ -23,7 +23,7 @@ scripts/build.sh
 
 | 产物 | 源文件 | 传给 `clang` 的参数（`<sysroot>` 是 SDK 的 sysroot 目录） |
 |---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2` |
+| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2 -DHUE_VERSION="<VERSION 文件的内容>"` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -D__MUSL__ -O2 -fPIC -shared -ldl` |
 
 - 两个产物都是 AArch64 的 ELF 文件，动态链接系统的 `libc.so`。`hue-init` 是可执行文件，程序解释器是 `/lib/ld-musl-aarch64.so.1`；`libhueshim.so` 是共享库。
@@ -109,6 +109,6 @@ scripts/build.sh --sign
 
 ## 6. 版本与北辰终端的取用
 
-- 版本号在仓库根目录的 `VERSION` 文件里。
+- 版本号在仓库根目录的 `VERSION` 文件里。构建脚本把它编进 `hue-init`：`hue-init --version` 向标准输出打印一行 `hue-init runtime=<版本号> interface=<接口的版本>`（接口的版本现在是 1），以 0 退出，不读环境变量，也不运行命令。它只是方便排错；核对运行时仍然以 SHA-256 为准。
 - 北辰终端 PolarisTerm 按版本和 SHA-256 取用 `dist/` 里的产物。安装包里的 `hue-init` 是签名后的那一份，`libhueshim.so` 是未签名的那一份。终端那边的记录文件是 `deps/hue.json`，记着版本和每个文件的 SHA-256，由终端的构建脚本读取。
 - 两个产物不裁剪，带有编译器的标识字符串和 SDK 自带目标文件的调试信息，所以它们的 SHA-256 与编译所用的 DevEco Studio 有关：换一个 DevEco Studio 重新编译，即使源文件相同，SHA-256 也可能不同。签名后的文件还取决于签名工具。

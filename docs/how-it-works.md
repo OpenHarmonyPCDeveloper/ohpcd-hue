@@ -21,6 +21,8 @@ The directory conventions of an image are in section 4. How the two outputs are 
 
 The command line is `hue-init <command> [args...]`. Without a command it prints its usage (`Usage: <program name> <command> [args...]`) to standard error and exits with code 1.
 
+When the first argument is `--version`, it does not run a command. It prints one line, `hue-init runtime=<version of the runtime> interface=<version of the interface>` (for example `hue-init runtime=0.1.0 interface=1`), on standard output and exits with code 0: it reads no environment variables and does not start the traced program. The version of the runtime is the content of the `VERSION` file at the repository root, which the build script compiles into the program (section 2 of [Build](build.md)); the version of the interface is the version number of the `hue-init` interface, now 1, and what the interface contains is listed in section 5.5 of the [current architecture](architecture.md).
+
 1. It reads the environment variables (section 2.5). When one of the values does not fit, it prints one line on standard error that names the variable and exits with code 1 without starting the traced program. Then it calls `fork`.
 2. The child calls `PTRACE_TRACEME` so that the parent traces it. If that fails it prints `hue-init: TRACEME` followed by the reason and exits with code 126.
 3. The child sends itself `SIGSTOP` to stop, then runs the command with `execvp`. If that fails it prints `hue-init: execvp` followed by the reason and exits with code 127.
