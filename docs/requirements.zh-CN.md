@@ -11,6 +11,11 @@ ohpcd-platform 7ebbf84c；ohpcd-artifacts 8fda841。文中「依据」写成「�
 2026-12-29 补充：持续集成和真机测试辅助程序的现状按 3bc8be7 更新，`.github/workflows/ci.yml` 的行号以它为准；
 3bc8be7 相对 8ee8462 没有改动 `runtime/` 下的文件、`scripts/build.sh` 和 `scripts/test_host.sh`，引用它们的行号不变；
 3bc8be7 给 `CONTRIBUTING.zh-CN.md` 加了内容，引用它的行号已按 3bc8be7 重新核对。
+2026-12-30 补充：修复方案 3.15（PB-24）实施之后（d5b05ed），读配置时四个路径变量的值放不下，`hue-init` 不启动被跟踪的程序，
+向标准错误打印一行、以 1 退出（3.1 节 A-04、A-05）；`runtime/hue_path.c` 里 `load_config` 之后的函数都后移了 22 行，
+引用它的行号已按 d5b05ed 重新核对；`runtime/hue_init.c` 只有第 268 行变了，行数没有变，引用它的行号不变；
+`CHANGELOG.md` 的 Unreleased 一节多了一行（PB-24），引用它的行号已按 d5b05ed 重新核对；宿主侧单元测试的用例数和输入数按 d5b05ed 更新；
+`scripts/test_host.sh` 和 `.github/workflows/ci.yml` 相对 3bc8be7 没有变，引用它们的行号不变。
 本文件只做梳理，不改程序；没有用构建脚本构建，也没有在设备上运行。
 -->
 
@@ -72,11 +77,11 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 | 编号 | 能力 | 依据 |
 |---|---|---|
 | A-01 | `hue-init`：以 `hue-init <命令> [参数…]` 启动一个程序，用 ptrace 跟踪它和它的子进程 | ohpcd-hue `runtime/hue_init.c:3-13`、`:263-297` |
-| A-02 | 路径转换规则 11 条，只转换绝对路径 | ohpcd-hue `runtime/hue_path.c:98-193`；`docs/how-it-works.zh-CN.md:82-94` |
+| A-02 | 路径转换规则 11 条，只转换绝对路径 | ohpcd-hue `runtime/hue_path.c:120-215`；`docs/how-it-works.zh-CN.md:82-94` |
 | A-03 | 处理 11 个带路径参数的系统调用（其中 `symlinkat` 没有参数被改写）；`getcwd` 返回时把路径翻译回去 | ohpcd-hue `runtime/hue_init.c:234-261`、`:214-231`；`docs/how-it-works.zh-CN.md:45-60` |
-| A-04 | 5 个环境变量：`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`、`HUE_TRACE_DEBUG` | ohpcd-hue `runtime/hue_path.c:25-39`；`docs/how-it-works.zh-CN.md:110-116` |
-| A-05 | 退出码：被跟踪程序的退出码；被信号终止时是 128 加信号编号；无法开始跟踪时 126；无法运行命令时 127 | ohpcd-hue `runtime/hue_init.c:273-282`、`:307-316` |
-| A-06 | 调试日志开关 `HUE_TRACE_DEBUG`：没有设置、是空串或是 `0` 时关闭，其他取值打开；打开后向标准错误打印每次改写 | ohpcd-hue `runtime/hue_path.c:36-38`；`runtime/hue_init.c:159` |
+| A-04 | 5 个环境变量：`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`、`HUE_TRACE_DEBUG`。前四个变量的值连结尾的空字符放不进 `PATH_MAX`（4096）个字节时不读进来，`hue-init` 为每个放不下的变量向标准错误打印一行 `[hue] <变量名> is too long, not started`，以 1 退出，不启动被跟踪的程序；上限是 `HUE_JOB_HOME` 4084 个字节（它后面还要接上 `/.hue-upper`），其余三个 4095 个字节 | ohpcd-hue `runtime/hue_path.c:25-61`；`runtime/hue_init.c:268`；`docs/how-it-works.zh-CN.md:110-116` |
+| A-05 | 退出码：被跟踪程序的退出码；被信号终止时是 128 加信号编号；无法开始跟踪时 126；无法运行命令时 127；配置值放不下时 1，这时被跟踪的程序没有启动，标准错误上有一行写明是哪个变量（A-04）。被跟踪的程序自己以 1 退出时，退出码也是 1，区别在标准错误上有没有这一行 | ohpcd-hue `runtime/hue_init.c:268`、`:273-282`、`:307-316`；`runtime/hue_path.c:25-61` |
+| A-06 | 调试日志开关 `HUE_TRACE_DEBUG`：没有设置、是空串或是 `0` 时关闭，其他取值打开；打开后向标准错误打印每次改写 | ohpcd-hue `runtime/hue_path.c:57-59`；`runtime/hue_init.c:159` |
 | A-07 | `libhueshim.so`：按 `LD_PRELOAD` 的方式接管 26 个 C 库函数，带有路径映射、屏蔽名单和覆盖层 | ohpcd-hue `runtime/hue_shim.c:74-148`、`:181-421`；`scripts/build.sh:110-111` |
 | A-08 | 构建、核对、签名脚本：交叉编译两个产物，核对架构、类型、依赖库、导出符号，`--sign` 给 `hue-init` 签名并读回核对 | ohpcd-hue `scripts/build.sh:54-62`、`:125-188`、`:204-258` |
 | A-09 | 每次构建写出 `dist/SHA256SUMS` | ohpcd-hue `scripts/build.sh:288-295` |
@@ -123,13 +128,13 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 | C-05 | 构建完成后「镜像注册到 HUE 仓库」，镜像可以从仓库重新取得 | 没有这样的仓库；镜像只记录在本机的 `meta/images.json` 里 | ohpcd-hue `docs/image-spec.zh-CN.md:129`、`:150`；polaristerm `src/main/hue.ts:56`、`:102-104` |
 | C-06 | 镜像元数据是 `meta/manifest.json`，含标签、创建时间、工具清单、签名摘要 | PolarisTerm 记录的是 `meta/images.json`，字段里没有工具清单和签名摘要 | ohpcd-hue `docs/image-spec.zh-CN.md:50`；polaristerm `src/main/hue.ts:31-42`、`:56` |
 | C-07 | 镜像存放在设备的 `/data/storage/el2/base/files/hue/roots/<编号>/` 和用户主目录下的 `.hue/<标签>/` | PolarisTerm 的代码把镜像放在应用数据目录下的 `hue/`，交互环境的私有目录是其中的 `shells/<标签>`；两处不一致，没有解决 | ohpcd-hue `docs/image-spec.zh-CN.md:55-62`；polaristerm `src/main/index.ts:1577`；`src/main/hue.ts:524`、`:842`；公司总体架构仓库的记录 |
-| C-08 | 路径转换规则表写「其余：透传，原路径」 | 代码把系统目录白名单之外的其余路径都翻译进镜像根目录 | ohpcd-hue `docs/image-spec.zh-CN.md:93`；`runtime/hue_path.c:168-188` |
+| C-08 | 路径转换规则表写「其余：透传，原路径」 | 代码把系统目录白名单之外的其余路径都翻译进镜像根目录 | ohpcd-hue `docs/image-spec.zh-CN.md:93`；`runtime/hue_path.c:190-210` |
 | C-09 | 应用数据目录「屏蔽」，访问返回 `EACCES`；「应用沙箱屏蔽（不可访问）」 | `hue-init` 没有屏蔽逻辑；屏蔽名单只在垫片里 | ohpcd-hue `docs/image-spec.zh-CN.md:92`、`:141`；`runtime/hue_shim.c:43-47`、`:77`；`runtime/hue_init.c`、`runtime/hue_path.c`（两个文件全文都没有屏蔽名单） |
-| C-10 | 覆盖层的读、写时复制、删除标记、目录合并 | `hue-init` 只做「上层有就用上层，否则镜像里有就用镜像，否则写进上层」；写时复制、删除标记、目录合并只在垫片里 | ohpcd-hue `docs/image-spec.zh-CN.md:95-103`；`runtime/hue_path.c:110-127`；`runtime/hue_shim.c:85-148`、`:335-400` |
-| C-11 | 防篡改：部署后去掉写权限；`~/.hue` 是只读区域，运行时拒绝写入；镜像激活时校验 sha256 | 本仓库的代码里都没有；`hue-init` 对 `~/.hue` 只做路径映射 | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`；`runtime/hue_path.c:128-131` |
+| C-10 | 覆盖层的读、写时复制、删除标记、目录合并 | `hue-init` 只做「上层有就用上层，否则镜像里有就用镜像，否则写进上层」；写时复制、删除标记、目录合并只在垫片里 | ohpcd-hue `docs/image-spec.zh-CN.md:95-103`；`runtime/hue_path.c:132-149`；`runtime/hue_shim.c:85-148`、`:335-400` |
+| C-11 | 防篡改：部署后去掉写权限；`~/.hue` 是只读区域，运行时拒绝写入；镜像激活时校验 sha256 | 本仓库的代码里都没有；`hue-init` 对 `~/.hue` 只做路径映射 | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`；`runtime/hue_path.c:150-153` |
 | C-12 | 基础工具「拷贝设备系统二进制」再签名 | PolarisTerm 的代码注释记着相反的实测结果：系统二进制的拷贝副本无法执行 | ohpcd-hue `docs/image-spec.zh-CN.md:68`；polaristerm `src/main/hue.ts:1343-1345`、`:1265-1267` |
-| C-13 | 变更记录 | 只有模板和 Unreleased 一节（记拆分和批次 1 的改动），没有 0.1.0 的条目 | ohpcd-hue `CHANGELOG.md:1-46` |
-| C-14 | 运行时的测试 | 路径转换部分已有单元测试：`tests/test_hue_path.c` 由 `scripts/test_host.sh` 用 gcc 编译并运行，在 8ee8462 上是 58 个用例、167 个输入，覆盖读配置和路径转换（含 `getcwd` 用的反向翻译），不覆盖跟踪部分；在 3bc8be7 上持续集成也运行这些测试，在托管运行机上的结果还没有看到 | ohpcd-hue `tests/test_hue_path.c`；`scripts/test_host.sh:64-78`；`.github/workflows/ci.yml:28` |
+| C-13 | 变更记录 | 只有模板和 Unreleased 一节（记拆分、批次 1 的改动和 PB-24），没有 0.1.0 的条目 | ohpcd-hue `CHANGELOG.md:1-51` |
+| C-14 | 运行时的测试 | 路径转换部分已有单元测试：`tests/test_hue_path.c` 由 `scripts/test_host.sh` 用 gcc 编译并运行，在 d5b05ed 上是 61 个用例、192 个输入，覆盖读配置（含值放不下时的返回值和写到标准错误的那一行）和路径转换（含 `getcwd` 用的反向翻译），不覆盖跟踪部分；在 3bc8be7 上持续集成也运行这些测试，在托管运行机上的结果还没有看到 | ohpcd-hue `tests/test_hue_path.c`；`scripts/test_host.sh:64-78`；`.github/workflows/ci.yml:28` |
 
 镜像规范与代码不一致的地方，架构师正在另行评审；这里只列出对照结果。
 
@@ -177,7 +182,7 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 
 - 说明：按工作原理文档 2.4 节的 11 条规则，把绝对路径翻译到镜像目录或任务的私有目录；相对路径不改写。
 - 验收标准：每条规则至少有一个自动化用例；工作原理文档的规则表与代码逐条对应；镜像规范第四节的规则表与代码一致。
-- 依据：ohpcd-hue `runtime/hue_path.c:98-193`；`docs/how-it-works.zh-CN.md:82-94`；`docs/image-spec.zh-CN.md:82-93`（与代码不一致，见 C-08、C-09）。
+- 依据：ohpcd-hue `runtime/hue_path.c:120-215`；`docs/how-it-works.zh-CN.md:82-94`；`docs/image-spec.zh-CN.md:82-93`（与代码不一致，见 C-08、C-09）。
 
 **REQ-03 系统调用的覆盖范围**　优先级：应当　现状：部分
 
@@ -247,7 +252,7 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 
 - 说明：每次发布更新 `VERSION` 和 `CHANGELOG.md`。
 - 验收标准：`CHANGELOG.md` 有 0.1.0 的条目；之后每次发布都有对应的条目。
-- 依据：ohpcd-hue `VERSION:1`；`CHANGELOG.md:1-46`。
+- 依据：ohpcd-hue `VERSION:1`；`CHANGELOG.md:1-51`。
 
 **REQ-14 分发方式**　优先级：必须　现状：部分（等老板决定，见 8.3 节）
 
@@ -295,7 +300,7 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 
 **REQ-21 运行时的测试**　优先级：必须　现状：部分
 
-- 说明：读配置、路径转换规则和 `getcwd` 用的反向翻译已有单元测试（`tests/test_hue_path.c`，由 `scripts/test_host.sh` 用 gcc 编译并运行，不需要 DevEco Studio，在 8ee8462 上是 58 个用例、167 个输入）；跟踪部分（系统调用进入时的改写、`getcwd` 返回时写回、退出码、信号、子进程）还没有自动化测试，要在有 DevEco Studio 的机器上编译、在设备上运行。
+- 说明：读配置（含值放不下时返回非 0 并打印一行的情形，E-28 到 E-30）、路径转换规则和 `getcwd` 用的反向翻译已有单元测试（`tests/test_hue_path.c`，由 `scripts/test_host.sh` 用 gcc 编译并运行，不需要 DevEco Studio，在 d5b05ed 上是 61 个用例、192 个输入）；跟踪部分（系统调用进入时的改写、`getcwd` 返回时写回、退出码、信号、子进程）还没有自动化测试，要在有 DevEco Studio 的机器上编译、在设备上运行。
 - 验收标准：每条转换规则有对应用例（已有）；测试能用一条命令运行（路径转换部分已满足：`scripts/test_host.sh`）；跟踪部分在设备上有自动化用例；持续集成运行宿主侧的测试（已加进持续集成的配置，在托管运行机上的结果还没有看到）；测试结果写进合并请求。
 - 依据：ohpcd-hue `tests/test_hue_path.c`；`scripts/test_host.sh:64-78`；`.github/workflows/ci.yml:28`（持续集成运行宿主侧的测试，不编译）。
 
@@ -306,9 +311,9 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 
 **REQ-23 日志与排错**　优先级：应当　现状：部分
 
-- 说明：`hue-init` 的调试日志有开关；翻译结果放不下、或路径长到在 `PATH_MAX` 之内找不到结尾时不改写，并向标准错误打印一行日志（不受开关控制）；宿主应用能把一次任务和它的日志对应起来；常见问题有排错说明。
+- 说明：`hue-init` 的调试日志有开关；翻译结果放不下、或路径长到在 `PATH_MAX` 之内找不到结尾时不改写，并向标准错误打印一行日志（不受开关控制）；配置值放不下时不启动被跟踪的程序，向标准错误打印一行写明变量名（A-04、A-05）；宿主应用能把一次任务和它的日志对应起来；常见问题有排错说明。
 - 验收标准：打开开关后能看到每一次路径改写；任务的输出和退出码能在宿主应用里查到；排错文档覆盖「看不到镜像里的文件」「终端启动失败」等问题。
-- 依据：ohpcd-hue `runtime/hue_path.c:36-38`、`:47-53`；`runtime/hue_init.c:145-149`、`:159`；polaristerm `src/main/hue.ts:766-768`、`:797-810`、`:1559`；`docs/troubleshooting.zh-CN.md:43`、`:72-77`。
+- 依据：ohpcd-hue `runtime/hue_path.c:57-59`、`:69-75`；`runtime/hue_init.c:145-149`、`:159`；polaristerm `src/main/hue.ts:766-768`、`:797-810`、`:1559`；`docs/troubleshooting.zh-CN.md:43`、`:72-77`。
 
 **REQ-24 边界说明**　优先级：必须　现状：部分（HUE 是否作为安全边界等老板决定，见 8.5 节）
 
@@ -329,7 +334,7 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 以现有文档和代码为准，HUE 现在不承诺下面这些事。
 
 - **不是安全边界。** HUE 环境以应用自己的权限运行，不使用挂载点、叠加文件系统或 chroot；程序能看到镜像里的文件，是因为 `hue-init` 改写了它发出的系统调用的路径参数（polaristerm `docs/security.zh-CN.md:108`）。PolarisTerm 写进环境的帮助文字也说明：环境里能看到设备的进程表，没有 CPU 和内存配额，网络直接使用设备的网络协议栈（polaristerm `src/main/hue.ts:891-893`）。
-- **不隔离主目录。** 路径以真实主目录开头时，除 `usr/local` 和 `.hue` 之外都不转换；没有设置 `HUE_IMAGE_ROOT` 时 `.hue` 这一条也不转换（ohpcd-hue `runtime/hue_path.c:128-136`）。交互终端里的 `HOME` 就是设备上真实的 `HOME`（polaristerm `src/main/hue.ts:853`）；一次性任务的 `HOME` 是任务的私有目录（polaristerm `src/main/hue.ts:677`、`:763`）。
+- **不隔离主目录。** 路径以真实主目录开头时，除 `usr/local` 和 `.hue` 之外都不转换；没有设置 `HUE_IMAGE_ROOT` 时 `.hue` 这一条也不转换（ohpcd-hue `runtime/hue_path.c:150-158`）。交互终端里的 `HOME` 就是设备上真实的 `HOME`（polaristerm `src/main/hue.ts:853`）；一次性任务的 `HOME` 是任务的私有目录（polaristerm `src/main/hue.ts:677`、`:763`）。
 - **只转换绝对路径。** 相对路径不改写（ohpcd-hue `docs/how-it-works.zh-CN.md:65`）。
 - **只处理列出的系统调用。** 工作原理文档 2.2 节表格之外的系统调用不处理（ohpcd-hue `docs/how-it-works.zh-CN.md:43`）。
 - **暂存区写不进去时保留原路径。** 翻译后的路径写不进被跟踪进程的栈时，程序按原来的路径继续运行（ohpcd-hue `docs/how-it-works.zh-CN.md:66`）。
@@ -549,7 +554,8 @@ Runner 的源码里没有 hue。架构仓库的图稿也记着：Runner 的强�
 
 ## 9. 没有核实的事项
 
-- 本轮只读了代码和文档，在本机运行了宿主侧的 `scripts/test_host.sh`（58 个用例通过）；没有用构建脚本构建，也没有在设备上运行过。
+- 本文的核对只读了代码和文档，并在本机运行了宿主侧的 `scripts/test_host.sh`（第一轮在 8ee8462 上运行通过；2026-12-30 在 d5b05ed 上运行，61 个用例、192 个输入全部通过）；没有用构建脚本构建，也没有在设备上运行过。
+- 配置值放不下时 `hue-init` 以 1 退出、不启动被跟踪的程序（A-04、A-05），依据是代码（`runtime/hue_init.c:268`）。宿主侧的单元测试覆盖的是 `load_config` 的返回值和它写到标准错误的那一行，不包括 `hue-init` 的 `main`。2026-12-30 在本机用 `tests/stub/asm/ptrace.h` 顶替后把 `hue-init` 编译出来运行过（x86_64 宿主，不是目标平台）：值放不下时打印那一行、以 1 退出、被跟踪的程序没有被启动；在设备上没有运行过。
 - PolarisTerm 的 `deps/hue.json` 记录的 SHA-256 是否与本仓库当前源码的构建结果对应，没有核实。
 - `libhueshim.so` 以 `LD_PRELOAD` 方式加载时在这个平台上是否生效，依据是文档和代码注释，没有实测。
 - 镜像规范第一节写「全部实测确认」的平台约束，本轮引用了这些约束，没有重新验证。
