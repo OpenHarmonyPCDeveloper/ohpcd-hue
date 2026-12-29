@@ -2,7 +2,7 @@
 
 [English](architecture.md) | [简体中文](architecture.zh-CN.md)
 
-本文说明 ohpcd-hue 现在是什么：它由哪些部分组成、怎样运行、与北辰终端 PolarisTerm 之间有哪些约定、文档与代码在哪些地方不一致、已知的限制，以及可以怎样演进。内容来自只读评审：没有构建，也没有在设备上运行。依据的版本：本仓库提交 `8ee8462`（版本 0.1.0；初版评审依据 `5b07126`，之后路径转换部分拆到了 `runtime/hue_path.c`，修复方案批次 1 的七项修复合入，本文的行号和第 3 节的真值表已按 `8ee8462` 更新）；PolarisTerm 本机副本提交 `7559a50`（下文写作 `polaristerm/…`）；公司总体架构仓库的决定记录（下文提到时写作「公司总体架构仓库的决定记录」）。评审日期 2026-12-29。文中「行号」都指这些提交里的行号。没有核实的事项集中列在第 10 节。
+本文说明 ohpcd-hue 现在是什么：它由哪些部分组成、怎样运行、与北辰终端 PolarisTerm 之间有哪些约定、文档与代码在哪些地方不一致、已知的限制，以及可以怎样演进。内容来自只读评审：没有构建，也没有在设备上运行。依据的版本：本仓库提交 `8ee8462`（版本 0.1.0；初版评审依据 `5b07126`，之后路径转换部分拆到了 `runtime/hue_path.c`，修复方案批次 1 的七项修复合入，本文的行号和第 3 节的真值表已按 `8ee8462` 更新）；`.github/workflows/ci.yml` 在那之后改过，它的行号按 `3bc8be7`（第五波合并之后）；PolarisTerm 本机副本提交 `7559a50`（下文写作 `polaristerm/…`）；公司总体架构仓库的决定记录（下文提到时写作「公司总体架构仓库的决定记录」）。评审日期 2026-12-29。文中「行号」都指这些提交里的行号。没有核实的事项集中列在第 10 节。
 
 ## 1. 定位与边界
 
@@ -25,7 +25,7 @@
 - 不是命令行工具：`hue-init` 只有一种用法，没有子命令（`runtime/hue_init.c:13`、`264-267`）。
 - 不是安全边界：它不改变进程的身份和权限，没有命名空间、挂载点或 chroot；若干系统目录和真实主目录按原路径交给内核（第 7.3 节）。PolarisTerm 的文档也写明「HUE 环境以应用自己的权限运行」（`polaristerm/docs/security.zh-CN.md:108`）。
 - 只支持 AArch64：代码使用 `struct user_pt_regs` 和 `asm/ptrace.h`（`runtime/hue_init.c:45`、`55`、`216`、`255`），系统调用编号也按 AArch64 写（`runtime/hue_init.c:80-93`）。
-- 持续集成不编译：只检查脚本语法、用法输出和扫描（`.github/workflows/ci.yml:17-22`）。
+- 持续集成不编译：`.github/workflows/ci.yml:20-32` 运行十条命令，检查构建脚本的语法、用法输出和退出码，扫描入库的文件，运行扫描脚本的测试和宿主侧的单元测试，对 `runtime/hue_init.c` 和垫片做语法检查，检查中英文文档配对（第 7.2 节第 13 条）。
 
 **与其他 ohpcd 仓库的关系。** 与 ohpcd-runner 没有代码往来：它的被跟踪文件里没有出现 HUE。ohpcd-artifacts 和 ohpcd-platform 对 HUE 有引用，引用的是制品清单里的 `image` 类别（说明是「HUE 镜像」）和版本条目里的 `hue_meta` 字段；PolarisTerm 的引擎从制品仓拉取镜像时读取 `hue_meta` 里的 shell 和环境变量（`polaristerm/src/main/hue.ts:390`、`432-438`）。这两处是制品清单上的约定，不是对本仓库代码的调用（检索方法见第 10 节第 12 条）。
 
@@ -309,7 +309,7 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 10. **`hue-init` 缺失时没有翻译。** `.hue-bin/hue-init` 不存在时，任务直接用系统的 shell 运行，不做任何路径转换（`polaristerm/src/main/hue.ts:752-753`、`781-784`）。
 11. **路径过长。** 路径参数在 `PATH_MAX` 个字节之内没有结尾的空字符，或者翻译结果放不进缓冲区时，不改写，系统调用按原路径执行，并向标准错误打印一行日志（`runtime/hue_init.c:95-96`、`144-149`；`runtime/hue_path.c:41-59`）。评审时的做法是截断后翻译，批次 1 已改掉。
 12. **只支持 AArch64。** 第 1 节。
-13. **持续集成不编译；宿主侧的测试只覆盖路径转换部分。** `.github/workflows/ci.yml:17-22` 只检查脚本语法、用法输出和扫描，不编译，也不运行测试；`scripts/scan_before_commit_test.py` 只测扫描脚本。`scripts/test_host.sh` 在本机用 gcc 编译并运行 `tests/test_hue_path.c`（读配置、正向翻译、反向翻译，58 个用例、167 个输入，2026-12-29 在一台 x86-64 Linux 机器上运行通过），再对 `runtime/hue_init.c` 做语法检查。它不覆盖 ptrace 跟踪、系统调用参数的改写和 `getcwd` 返回时的处理，这些部分仍然没有测试。
+13. **持续集成不编译；宿主侧的检查只覆盖路径转换部分。** 第五波之后，`.github/workflows/ci.yml:20-32` 运行十条命令（提交 `93c1182`，合并提交 `f8836a8`；命令之间夹着说明注释，在 17-19、22、29-30 行）：`bash -n scripts/build.sh` 和 `bash scripts/build.sh --help`，检查构建脚本的语法和用法输出；三条退出码核对，`-h` 应以 0 结束、`--no-such-option` 应以 2 结束、`--check` 应以 4 结束（托管运行机上没有 DevEco Studio，构建脚本找不到它的工具），不是这个退出码时那一步失败；`python scripts/scan_before_commit.py --all`，扫描全部入库的文件；`python scripts/scan_before_commit_test.py`，扫描脚本自己的测试；`bash scripts/test_host.sh`，它用 gcc 编译并运行 `tests/test_hue_path.c`（读配置、正向翻译、反向翻译，58 个用例、167 个输入），再用桩头文件对 `runtime/hue_init.c` 做语法检查；`gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c`，垫片的语法检查，警告只报告、不拦截；`python scripts/check_doc_pairs.py`，检查中英文文档的小节标题一一对应（`docs/` 下和顶层共 12 对，现在 0 对不配对）。它仍然不编译。跟踪部分的行为——ptrace 跟踪、系统调用参数的改写、`getcwd` 返回时的处理——仍然没有任何自动检查：对 `runtime/hue_init.c` 只做了语法检查，没有编译，也没有运行。这十条命令在本机（一台 x86-64 Linux 机器，用 `python3` 代替 `python`）逐条运行，退出码都是 0（2026-12-29、2026-12-30 各核对一次）；在托管运行机上的结果还没有看到（第 10 节第 14 条）。
 
 ### 7.3 程序会看到或改到镜像之外文件的情况
 
@@ -401,3 +401,4 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 11. 翻转表超过 64 项时的实际表现。
 12. 其他 ohpcd 仓库是否引用 HUE：第 1 节的说法来自本文的检索——在七个相关仓库（ohpcd-runner、ohpcd-platform、ohpcd-artifacts、ohpcd、ohpcd-ai、ohpcd-ci、ohpcd-kernel）的被跟踪文件里，用关键字 `hue`（不分大小写、按整词）以及 `hue_meta`、`hue-init`、`ohpcd-hue`、`HUE 镜像`、`HUE 容器` 检索，再逐条看命中的内容：色相、校验和等碰巧含有这几个字母的行不算引用。只有 ohpcd-platform 和 ohpcd-artifacts 有引用，内容见第 1 节；其余五个仓库没有。检索没有覆盖没有被跟踪的文件，也没有检索 PolarisTerm 以外的应用仓库。
 13. 本文的行号和第 3 节的真值表对应提交 `8ee8462`，也就是路径转换部分拆分、修复方案批次 1 实施之后的代码。修复方案批次 2 起的修复会再改动 `runtime/hue_init.c` 和 `runtime/hue_path.c`，实施时行号要随之重算。
+14. 持续集成在托管运行机上的结果：第 7.2 节第 13 条的十条命令只在本机逐条运行过；本地 `main` 还没有推送，托管运行机上的结果还没有看到。
