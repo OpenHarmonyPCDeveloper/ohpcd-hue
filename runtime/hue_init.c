@@ -54,6 +54,7 @@
 #include <limits.h>
 #include <asm/ptrace.h>
 #include "hue_path.h"
+#include "hue_pidtab.h"
 #ifndef NT_PRSTATUS
 #define NT_PRSTATUS 1
 #endif
@@ -241,20 +242,18 @@ static void rewrite_path_arg(pid_t pid, unsigned long arg_idx,
   }
 }
 
-/* GET_SYSCALL_INFO 不可用时的按 pid toggle 回退 */
-#define HUE_MAX_PIDS 64
-static struct { pid_t pid; int entering; } g_toggle[HUE_MAX_PIDS];
+/* 被跟踪的线程按进程号记录的状态：翻转状态和 getcwd 的缓冲区地址，都在 runtime/hue_pidtab.c 的表里。
+ * 原来是两张各 64 项的表，超过 64 个线程或进程之后 getcwd 不再反向翻译；现在这张表没有上限，线程退出时清掉它的项（PB-05） */
+static struct hue_pidtab g_pids;
+
+/* PTRACE_GET_SYSCALL_INFO 不可用时的退路：同一个进程号的系统调用停顿在进入和返回之间轮换。
+ * 第一次遇到一个进程号时按进入处理；表建不起来（内存不够）时也按进入处理 */
 static int toggle_is_enter(pid_t pid) {
-  for (int i = 0; i < HUE_MAX_PIDS; i++) {
-    if (g_toggle[i].pid == pid) { int e = g_toggle[i].entering; g_toggle[i].entering = !e; return e; }
-  }
-  for (int i = 0; i < HUE_MAX_PIDS; i++) {
-    if (!g_toggle[i].pid) { g_toggle[i].pid = pid; g_toggle[i].entering = 0; return 1; }
-  }
-  return 1;
-}
-static void toggle_forget(pid_t pid) {
-  for (int i = 0; i < HUE_MAX_PIDS; i++) if (g_toggle[i].pid == pid) g_toggle[i].pid = 0;
+  struct hue_pid_entry *e = hue_pidtab_get(&g_pids, pid);
+  if (!e) return 1;
+  int entering = e->entering;
+  e->entering = !entering;
+  return entering;
 }
 
 /* 把字符串写回 tracee 内存固定地址（POKEDATA；容器路径恒短于物理路径） */
@@ -270,18 +269,17 @@ static void write_back(pid_t pid, unsigned long addr, const char *str) {
   }
 }
 
-/* getcwd 的 buf 指针按 pid 记录（entry 存，exit 取） */
-static struct { pid_t pid; unsigned long buf; } g_cwd[HUE_MAX_PIDS];
+/* getcwd 的 buf 指针按 pid 记录（entry 存，exit 取），存在同一张表里 */
 static void cwd_buf_remember(pid_t pid, unsigned long buf) {
-  for (int i = 0; i < HUE_MAX_PIDS; i++) {
-    if (g_cwd[i].pid == 0 || g_cwd[i].pid == pid) { g_cwd[i].pid = pid; g_cwd[i].buf = buf; return; }
-  }
+  struct hue_pid_entry *e = hue_pidtab_get(&g_pids, pid);
+  if (e) e->cwd_buf = buf;
 }
 static unsigned long cwd_buf_take(pid_t pid) {
-  for (int i = 0; i < HUE_MAX_PIDS; i++) {
-    if (g_cwd[i].pid == pid) { unsigned long b = g_cwd[i].buf; g_cwd[i].pid = 0; g_cwd[i].buf = 0; return b; }
-  }
-  return 0;
+  struct hue_pid_entry *e = hue_pidtab_find(&g_pids, pid);
+  if (!e || !e->cwd_buf) return 0;
+  unsigned long buf = e->cwd_buf;
+  e->cwd_buf = 0;
+  return buf;
 }
 
 /* getcwd 出口：buf 内物理路径反翻译回容器视角，并改写返回长度 */
@@ -380,12 +378,12 @@ int main(int argc, char **argv) {
 
     if (WIFEXITED(status)) {
       if (got == child) { exit_code = WEXITSTATUS(status); break; }
-      toggle_forget(got);
+      hue_pidtab_forget(&g_pids, got);
       continue;  /* 兄弟 tracee 退出，无需继续 */
     }
     if (WIFSIGNALED(status)) {
       if (got == child) { exit_code = 128 + WTERMSIG(status); break; }
-      toggle_forget(got);
+      hue_pidtab_forget(&g_pids, got);
       continue;
     }
     if (!WIFSTOPPED(status)) continue;

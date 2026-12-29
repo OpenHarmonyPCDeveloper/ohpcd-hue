@@ -8,7 +8,7 @@ ohpcd-hue 是 HUE（Harmony Usermode Engine）的运行时。HUE 是 [PolarisTer
 
 | 产物 | 源文件 | 作用 |
 |---|---|---|
-| `hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | 以 `hue-init <命令> [参数…]` 启动一个程序，用 ptrace 跟踪它和它的子进程，在系统调用进入时改写路径参数。路径转换的部分在 `runtime/hue_path.c`。 |
+| `hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c`、`runtime/hue_pidtab.c` | 以 `hue-init <命令> [参数…]` 启动一个程序，用 ptrace 跟踪它和它的子进程，在系统调用进入时改写路径参数。路径转换的部分在 `runtime/hue_path.c`。 |
 | `libhueshim.so` | `runtime/hue_shim.c` | 接管 26 个处理文件、目录和运行程序的 C 库函数，改写传给它们的路径。 |
 
 转换规则、涉及的系统调用和函数见[工作原理](docs/how-it-works.zh-CN.md)，镜像的目录约定见[镜像规范](docs/image-spec.zh-CN.md)。
@@ -44,13 +44,15 @@ PolarisTerm 把这两个文件放进它的应用安装包。PolarisTerm 的 `dep
 
 | 路径 | 内容 |
 |---|---|
-| [`runtime/`](runtime/) | 三个 C 源文件和一个头文件 |
+| [`runtime/`](runtime/) | 四个 C 源文件和两个头文件 |
 | [`runtime/hue_path.c`](runtime/hue_path.c) | `hue-init` 的路径转换部分：转换规则和读取配置 |
 | [`runtime/hue_path.h`](runtime/hue_path.h) | 它的头文件 |
+| [`runtime/hue_pidtab.c`](runtime/hue_pidtab.c) | `hue-init` 按被跟踪的线程记录状态的表：判断系统调用进入还是返回用的翻转状态、尚未返回的 `getcwd` 的缓冲区地址；项数没有上限 |
+| [`runtime/hue_pidtab.h`](runtime/hue_pidtab.h) | 它的头文件 |
 | [`scripts/build.sh`](scripts/build.sh) | 构建、核对和签名 |
 | [`scripts/test_host.sh`](scripts/test_host.sh) | 宿主侧的单元测试和语法检查，只需要 gcc |
 | [`scripts/test_trace_host.sh`](scripts/test_trace_host.sh) | 把 `hue-init` 编成 x86_64 的（`-DHUE_HOST_TEST` 让 `runtime/hue_init.c` 里寄存器的布局和系统调用编号用 x86_64 的一份），在本机运行它的跟踪循环，用例是修复方案的 H-01 到 H-14；需要 x86_64 的本机和 gcc。它不代替目标工具链上的编译和真机上的测试 |
-| [`tests/`](tests/) | 宿主侧的单元测试（`tests/test_hue_path.c`）、检查 `hue-init` 语法用的桩头文件，和 `tests/helper/hue-test-helper.c`：真机测试用的辅助程序源码，本机用 gcc 能编译；用 SDK 编译、签名和在真机上运行要等构建机和真机 |
+| [`tests/`](tests/) | 宿主侧的单元测试（`tests/test_hue_path.c`、`tests/test_hue_pidtab.c`）、检查 `hue-init` 语法用的桩头文件，和 `tests/helper/hue-test-helper.c`：真机测试用的辅助程序源码，本机用 gcc 能编译；用 SDK 编译、签名和在真机上运行要等构建机和真机 |
 | [`docs/`](docs/) | 文档 |
 | [`VERSION`](VERSION) | 仓库的版本号 |
 
@@ -59,7 +61,7 @@ PolarisTerm 把这两个文件放进它的应用安装包。PolarisTerm 的 `dep
 宿主侧的测试只需要 gcc，不需要 OpenHarmony SDK。提交之前先运行它和扫描：
 
 ```bash
-bash scripts/test_host.sh             # 路径转换单元的单元测试和语法检查
+bash scripts/test_host.sh             # 路径转换单元和进程号表的单元测试，以及语法检查
 bash scripts/test_trace_host.sh       # x86_64 的 hue-init 在本机运行跟踪循环（只在 x86_64 上）
 scripts/build.sh --check
 python scripts/scan_before_commit.py

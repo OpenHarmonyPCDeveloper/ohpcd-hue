@@ -5,8 +5,8 @@
 # 用法：scripts/test_trace_host.sh
 #
 # 做法：
-#   1. 用 gcc -O2 -Wall -Wextra -DHUE_HOST_TEST 编译 runtime/hue_init.c 和 runtime/hue_path.c，得到 x86_64 的 hue-init。
-#      定义了 HUE_HOST_TEST 之后，runtime/hue_init.c 里与处理器架构有关的部分（寄存器的布局、系统调用编号）用的是
+#   1. 用 gcc -O2 -Wall -Wextra -DHUE_HOST_TEST 编译 runtime/hue_init.c、runtime/hue_path.c 和 runtime/hue_pidtab.c，
+#      得到 x86_64 的 hue-init。定义了 HUE_HOST_TEST 之后，runtime/hue_init.c 里与处理器架构有关的部分（寄存器的布局、系统调用编号）用的是
 #      x86_64 的一份（修复方案 9.2 的做法一）。scripts/build.sh 不定义它，正式构建用的仍是 aarch64 的一份。所以这里
 #      编译和运行的是 x86_64 的分支，不能代替目标工具链上的编译和真机上的运行。
 #   2. 编译 tests/helper/hue-test-helper.c。
@@ -76,7 +76,7 @@ err="$work/err"
 echo "==> 编译 x86_64 的 hue-init 和 hue-test-helper（gcc -DHUE_HOST_TEST）"
 cc_rc=0
 gcc -O2 -Wall -Wextra -DHUE_HOST_TEST -I "$root/runtime" -o "$work/hue-init" \
-    "$root/runtime/hue_init.c" "$root/runtime/hue_path.c" 2> "$work/cc-init.log" || cc_rc=1
+    "$root/runtime/hue_init.c" "$root/runtime/hue_path.c" "$root/runtime/hue_pidtab.c" 2> "$work/cc-init.log" || cc_rc=1
 gcc -O2 -Wall -Wextra -std=c11 -pthread -o "$job_tmp/hue-test-helper" \
     "$root/tests/helper/hue-test-helper.c" 2> "$work/cc-helper.log" || cc_rc=1
 cat "$work/cc-init.log" "$work/cc-helper.log" | sed 's/^/    /'
