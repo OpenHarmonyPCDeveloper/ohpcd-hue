@@ -2,7 +2,7 @@
 
 [English](architecture.md) | [简体中文](architecture.zh-CN.md)
 
-本文说明 ohpcd-hue 现在是什么：它由哪些部分组成、怎样运行、与北辰终端 PolarisTerm 之间有哪些约定、文档与代码在哪些地方不一致、已知的限制，以及可以怎样演进。内容来自只读评审：没有构建，也没有在设备上运行。依据的版本：本仓库提交 `5b07126`（版本 0.1.0）；PolarisTerm 本机副本提交 `7559a50`（下文写作 `polaristerm/…`）；公司总体架构仓库里与本线有关的记录（下文写作 `ohpcd-architecture/…`）。评审日期 2026-12-29。文中「行号」都指这些提交里的行号。没有核实的事项集中列在第 10 节。
+本文说明 ohpcd-hue 现在是什么：它由哪些部分组成、怎样运行、与北辰终端 PolarisTerm 之间有哪些约定、文档与代码在哪些地方不一致、已知的限制，以及可以怎样演进。内容来自只读评审：没有构建，也没有在设备上运行。依据的版本：本仓库提交 `5b07126`（版本 0.1.0）；PolarisTerm 本机副本提交 `7559a50`（下文写作 `polaristerm/…`）；公司总体架构仓库的决定记录（下文提到时写作「公司总体架构仓库的决定记录」）。评审日期 2026-12-29。文中「行号」都指这些提交里的行号。没有核实的事项集中列在第 10 节。
 
 ## 1. 定位与边界
 
@@ -13,9 +13,11 @@
 | 路径转换跟踪器 | `hue-init`，可执行文件 | 以 `hue-init <命令> [参数…]` 启动一个程序，用 ptrace 跟踪它和它的子进程，在系统调用进入时改写路径参数 | `runtime/hue_init.c:1-13` |
 | 垫片 | `libhueshim.so`，共享库 | 按 `LD_PRELOAD` 的方式接管 26 个 C 库函数 | `runtime/hue_shim.c:1-4`、`docs/how-it-works.zh-CN.md:172-182` |
 
-除此之外，仓库里有构建、核对和签名脚本 `scripts/build.sh`，提交前扫描脚本 `scripts/scan_before_commit.py`，以及构建、工作原理、镜像规范三份文档（`README.zh-CN.md:30-45`）。
+`runtime/` 下是三个 C 源文件和一个头文件：`hue_init.c` 是 ptrace 跟踪部分；`hue_path.c` 和 `hue_path.h` 是路径转换部分（读配置、`translate_path`、`reverse_translate`），它和 `hue_init.c` 一起链接进 `hue-init`；`hue_shim.c` 是垫片。
 
-**在 PolarisTerm 里的位置。** 镜像的拉取、导入、构建、任务管理和界面都在 PolarisTerm 主进程的 `polaristerm/src/main/hue.ts`（1,578 行）里。本仓库只提供运行时的两个文件，PolarisTerm 按「版本 + SHA-256」取用它们（`polaristerm/deps/hue.json:1-27`、`ohpcd-architecture/06-决定记录.md:55`）。
+除此之外，仓库里有构建、核对和签名脚本 `scripts/build.sh`，提交前扫描脚本 `scripts/scan_before_commit.py`，宿主侧的测试入口 `scripts/test_host.sh` 和它的用例 `tests/test_hue_path.c`（第 7.2 节第 13 条），以及构建、工作原理、镜像规范三份文档（`README.zh-CN.md:30-45`）。
+
+**在 PolarisTerm 里的位置。** 镜像的拉取、导入、构建、任务管理和界面都在 PolarisTerm 主进程的 `polaristerm/src/main/hue.ts`（1,578 行）里。本仓库只提供运行时的两个文件，PolarisTerm 按「版本 + SHA-256」取用它们（`polaristerm/deps/hue.json:1-27`；公司总体架构仓库的决定记录）。
 
 **不是什么。**
 
@@ -24,7 +26,8 @@
 - 不是安全边界：它不改变进程的身份和权限，没有命名空间、挂载点或 chroot；若干系统目录和真实主目录按原路径交给内核（第 7.3 节）。PolarisTerm 的文档也写明「HUE 环境以应用自己的权限运行」（`polaristerm/docs/security.zh-CN.md:108`）。
 - 只支持 AArch64：代码使用 `struct user_pt_regs` 和 `asm/ptrace.h`（`runtime/hue_init.c:45`、`55`、`248-250`），系统调用编号也按 AArch64 写（`runtime/hue_init.c:78-92`）。
 - 持续集成不编译：只检查脚本语法、用法输出和扫描（`.github/workflows/ci.yml:17-22`）。
-- 与 ohpcd-runner 以及 ohpcd 的其他仓库没有代码往来（项目经理已检索核实；`ohpcd-architecture/07-模块分解.md:404-414`）。
+
+**与其他 ohpcd 仓库的关系。** 与 ohpcd-runner 没有代码往来：它的被跟踪文件里没有出现 HUE。ohpcd-artifacts 和 ohpcd-platform 对 HUE 有引用，引用的是制品清单里的 `image` 类别（说明是「HUE 镜像」）和版本条目里的 `hue_meta` 字段；PolarisTerm 的引擎从制品仓拉取镜像时读取 `hue_meta` 里的 shell 和环境变量（`polaristerm/src/main/hue.ts:390`、`432-438`）。这两处是制品清单上的约定，不是对本仓库代码的调用（检索方法见第 10 节第 12 条）。
 
 ## 2. 组成与运行方式
 
@@ -115,7 +118,7 @@ PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删�
 <!-- 编译参数：scripts/build.sh 第 195、270、271 行。 -->
 | 产物 | 源文件 | 编译参数 | 依据 |
 |---|---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c` | `--target=aarch64-linux-ohos`、`--sysroot=<SDK 的 sysroot>`、`-O2` | `scripts/build.sh:195`、`270` |
+| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos`、`--sysroot=<SDK 的 sysroot>`、`-O2` | `scripts/build.sh:195`、`270` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | 同上，另加 `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:271` |
 
 新编译的文件先在临时目录里核对：架构是 ELF64、小端、AArch64；`hue-init` 的程序解释器是 `/lib/ld-musl-aarch64.so.1`；只依赖 `libc.so`；`hue-init` 不导出程序自己的符号但保留符号表，`libhueshim.so` 导出的正是 26 个垫片函数（`scripts/build.sh:125-180`）。核对通过才写进 `dist/`，并写出 `dist/SHA256SUMS`（`scripts/build.sh:272-290`）。
@@ -266,7 +269,7 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 | 6 | 其余路径 | 透传，原生行为（93 行） | 翻译到镜像根目录之下（93 行） | 帮助文字写「其余路径 镜像内（根语义）」（`polaristerm/src/main/hue.ts:884`） | 与原理一致（`runtime/hue_init.c:236-240`） |
 | 7 | 两层目录（`~/usr/local`） | 写已有文件先复制到上层；删除下层文件写删除标记；目录列表合并（95-103 行） | 先看上层，再看镜像（85 行、206 行） | 没有涉及 | 只做路径选择：上层有就用上层，否则镜像里有就用镜像，都没有用上层；没有复制、删除标记和目录合并（`runtime/hue_init.c:164-174`）。这些只在垫片里实现（`runtime/hue_shim.c:111-148`、`214-228`），垫片不参与运行 |
 | 8 | 构建流程与管理命令 | HUE 面板、Huefile、`hue run`、`hue verify`、镜像注册（115-131 行、51 行、149-150 行）；自称「唯一约束来源」（3 行） | 没有写 | 构建由主进程解释 Dockerfile 的一部分指令完成（`polaristerm/src/main/hue.ts:9-10`、`1167-1209`、`polaristerm/docs/known-limitations.zh-CN.md:55`）；管理功能是主进程里的函数和进程间通道（`polaristerm/src/preload/index.ts:128-147`） | 本仓库里没有这些命令和面板；这些词只出现在规范里 |
-| 9 | 镜像的存放位置 | 设备存储路径 `…/files/hue/roots/<id>/`，以及用户主目录下的 `.hue/<tag>/`（53-62 行） | 没有写 | 应用数据目录下的 `hue/`（`polaristerm/docs/security.zh-CN.md:108`、`polaristerm/src/main/index.ts:1577`）；旧位置已经迁移（`polaristerm/src/main/hue.ts:1477-1479`） | 本仓库不存放镜像。`ohpcd-architecture/08-详细架构图集.md:119` 把这一条记为没有解决 |
+| 9 | 镜像的存放位置 | 设备存储路径 `…/files/hue/roots/<id>/`，以及用户主目录下的 `.hue/<tag>/`（53-62 行） | 没有写 | 应用数据目录下的 `hue/`（`polaristerm/docs/security.zh-CN.md:108`、`polaristerm/src/main/index.ts:1577`）；旧位置已经迁移（`polaristerm/src/main/hue.ts:1477-1479`） | 本仓库不存放镜像。公司总体架构仓库的图集把这一条记为没有解决 |
 | 10 | 垫片 | `LD_PRELOAD` 不可用，环境一致性由 `hue-init` 保障（13 行） | 垫片是两个组成部分之一（9-14 行、118-187 行） | 文档写明垫片不参与（`polaristerm/docs/known-limitations.zh-CN.md:54`），仍然分发它（`polaristerm/deps/hue.json:17-25`）；`buildEnv` 在垫片文件存在时设置 `LD_PRELOAD`（`polaristerm/src/main/hue.ts:680-683`），经 `hue-init` 运行前删掉（同文件 756-757 行） | 垫片被编译、核对（`scripts/build.sh:185`、`271`）；运行任务的路径上没有加载它的步骤 |
 | 11 | 终端文档里的一处 | 没有涉及 | 没有涉及 | 终端的架构文档写，经 `hue-init` 运行时把垫片的变量都删掉（`polaristerm/docs/architecture.zh-CN.md:226`） | 只删掉五个（`polaristerm/src/main/hue.ts:756-761`）；`HUE_OV_VIEW`、`HUE_OV_LOWER`、`HUE_OV_UPPER` 留在环境里 |
 | 12 | 源文件注释里的一处 | 没有涉及 | 没有涉及 | 终端会话的 `HOME` 是真实主目录（`polaristerm/src/main/hue.ts:853`） | `runtime/hue_init.c:186` 的注释写「hueShellEnv 设 HOME=/root」，与终端的代码不符 |
@@ -300,7 +303,7 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 10. **`hue-init` 缺失时没有翻译。** `.hue-bin/hue-init` 不存在时，任务直接用系统的 shell 运行，不做任何路径转换（`polaristerm/src/main/hue.ts:752-753`、`781-784`）。
 11. **路径过长。** 超过 4095 字节的路径先截断再翻译（`runtime/hue_init.c:117-131`、`251`）。
 12. **只支持 AArch64。** 第 1 节。
-13. **持续集成不编译，仓库里没有针对 `hue-init` 行为的测试。** `.github/workflows/ci.yml:17-22`；`scripts/scan_before_commit_test.py` 只测扫描脚本。
+13. **持续集成不编译；宿主侧的测试只覆盖路径转换部分。** `.github/workflows/ci.yml:17-22` 只检查脚本语法、用法输出和扫描，不编译，也不运行测试；`scripts/scan_before_commit_test.py` 只测扫描脚本。`scripts/test_host.sh` 在本机用 gcc 编译并运行 `tests/test_hue_path.c`（读配置、正向翻译、反向翻译，58 个用例、155 个输入，2026-12-29 在一台 x86-64 Linux 机器上运行通过），再对 `runtime/hue_init.c` 做语法检查。它不覆盖 ptrace 跟踪、系统调用参数的改写和 `getcwd` 返回时的处理，这些部分仍然没有测试。
 
 ### 7.3 程序会看到或改到镜像之外文件的情况
 
@@ -331,7 +334,7 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 
 **建议的路线。** 先做方案 A 里的文档修正和第 7 节缺陷的修复（作为运行时的下一个版本），再按方案 B 分两步迁入引擎逻辑：第一步在 PolarisTerm 里拆分并补测试，不改行为；第二步把核心搬进本仓库，按版本引用。方案 C 等出现「不在 Electron 应用里使用 HUE」的需求时再评估。
 
-方案 B 与 `ohpcd-architecture/06-决定记录.md:55` 记录的安排一致：引擎逻辑分层之后作为第二步进入，时间另行安排。
+方案 B 与公司总体架构仓库的决定记录一致：引擎逻辑分层之后作为第二步进入，时间另行安排。
 
 ## 9. 需要老板或总架构师决定的事项
 
@@ -358,21 +361,21 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 
 ### 9.4 引擎逻辑怎样进入本仓库
 
-- **背景。** 引擎逻辑在 PolarisTerm 的 `hue.ts`（1,578 行），与本仓库只靠「版本 + SHA-256」联系（`ohpcd-architecture/06-决定记录.md:55`）。老板的方向是二进制形式、像 runner 一样、供其他应用集成。
+- **背景。** 引擎逻辑在 PolarisTerm 的 `hue.ts`（1,578 行），与本仓库只靠「版本 + SHA-256」联系（公司总体架构仓库的决定记录）。老板的方向是二进制形式、像 runner 一样、供其他应用集成。
 - **选项。** 第 8 节的 A、B、C。
 - **建议。** B，分两步；`hue-init` 的接口保持第 5.5 节的兼容部分不变。
-- **拖着不决定的影响。** 本仓库继续只有两个源文件；`hue.ts` 继续在 PolarisTerm 里增长，拆分的成本随之增加。
+- **拖着不决定的影响。** 本仓库继续只有运行时的三个 C 源文件和一个头文件；`hue.ts` 继续在 PolarisTerm 里增长，拆分的成本随之增加。
 
 ### 9.5 运行时缺陷的修复怎样发布
 
-- **背景。** 第 7.2 节的缺陷修改后会改变程序看到的文件，属于行为变化。任何改动都要重新签名，并更新 `deps/hue.json` 里记录的 SHA-256（`polaristerm/deps/hue.json:9-25`）；真机核对只能在有开发工具、签名材料和设备的电脑上做（`ohpcd-architecture/06-决定记录.md:326-327`）。
+- **背景。** 第 7.2 节的缺陷修改后会改变程序看到的文件，属于行为变化。任何改动都要重新签名，并更新 `deps/hue.json` 里记录的 SHA-256（`polaristerm/deps/hue.json:9-25`）；真机核对只能在有开发工具、签名材料和设备的电脑上做（公司总体架构仓库的决定记录）。
 - **选项。** （1）把修复集中到下一个次版本（0.2.0），一次签名、一次真机核对、一次更新 `deps/hue.json`。（2）发现一个修一个，每个都单独发布。
 - **建议。** （1）。先修进入与返回的判断（第 7.2 节第 9 条），再补齐带路径的系统调用（第 4 节）。
 - **拖着不决定的影响。** 缺陷留在已分发的版本里；镜像规范与代码的差距无法收敛。
 
 ### 9.6 镜像的存放位置以哪一份为准
 
-- **背景。** 镜像规范写了两处（`docs/image-spec.zh-CN.md:53-62`），PolarisTerm 实际放在应用数据目录下的 `hue/`（`polaristerm/docs/security.zh-CN.md:108`）；总架构的图集把这一条记为没有解决（`ohpcd-architecture/08-详细架构图集.md:119`）。
+- **背景。** 镜像规范写了两处（`docs/image-spec.zh-CN.md:53-62`），PolarisTerm 实际放在应用数据目录下的 `hue/`（`polaristerm/docs/security.zh-CN.md:108`）；公司总体架构仓库的图集把这一条记为没有解决。
 - **选项。** （1）以 PolarisTerm 的实现为准，修改规范。（2）改 PolarisTerm 去符合规范。
 - **建议。** （1）。规范里用户主目录下的 `.hue/<tag>/` 是迁移前的位置（`polaristerm/src/main/hue.ts:1477-1479`）。
 - **拖着不决定的影响。** 图集里的这一条一直挂着。
@@ -390,4 +393,5 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 9. 目标平台上可用的 HTTP 和 TLS 库（第 8 节方案 C 的前提）。
 10. 应用数据目录在设备上的实际路径；规范里的设备存储路径与它是否相同。
 11. 翻转表超过 64 项时的实际表现。
-12. 其他 ohpcd 仓库是否引用 HUE：这里引用的是项目经理的检索结果，本文没有重新检索。
+12. 其他 ohpcd 仓库是否引用 HUE：第 1 节的说法来自本文的检索——在七个相关仓库（ohpcd-runner、ohpcd-platform、ohpcd-artifacts、ohpcd、ohpcd-ai、ohpcd-ci、ohpcd-kernel）的被跟踪文件里，用关键字 `hue`（不分大小写、按整词）以及 `hue_meta`、`hue-init`、`ohpcd-hue`、`HUE 镜像`、`HUE 容器` 检索，再逐条看命中的内容：色相、校验和等碰巧含有这几个字母的行不算引用。只有 ohpcd-platform 和 ohpcd-artifacts 有引用，内容见第 1 节；其余五个仓库没有。检索没有覆盖没有被跟踪的文件，也没有检索 PolarisTerm 以外的应用仓库。
+13. 本文的行号指评审时（提交 `5b07126`）的代码。之后路径转换部分已拆到 `runtime/hue_path.c` 和 `runtime/hue_path.h`（`load_config`、`translate_path`、`reverse_translate` 现在在那里），本文第 2.6 节、第 3 节和第 4 节里写成 `runtime/hue_init.c` 的依据还没有按新的文件和行号更新；修复方案的实施会再改变这些函数的行为，行号和真值表留到那之后一起更新。

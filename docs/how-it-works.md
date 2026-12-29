@@ -2,13 +2,13 @@
 
 [English](how-it-works.md) | [简体中文](how-it-works.zh-CN.md)
 
-This document describes what the two source files in `runtime/` do: how the path-translation tracer `hue-init` translates the path arguments of system calls, which functions the shim `libhueshim.so` interposes, and the directory conventions an image follows. It follows `runtime/hue_init.c`, `runtime/hue_shim.c` and the [image specification](image-spec.md). Paths are relative to the repository root.
+This document describes what the source files in `runtime/` do: how the path-translation tracer `hue-init` translates the path arguments of system calls, which functions the shim `libhueshim.so` interposes, and the directory conventions an image follows. It follows `runtime/hue_init.c`, `runtime/hue_path.c`, `runtime/hue_shim.c` and the [image specification](image-spec.md). Paths are relative to the repository root.
 
 ## 1. Parts
 
 | Part | Source file | Output | What it does |
 |---|---|---|---|
-| Path-translation tracer | `runtime/hue_init.c` | `hue-init`, an executable | Starts a program as `hue-init <command> [args...]`, traces it and its child processes with ptrace, and rewrites path arguments when a system call is entered (section 2) |
+| Path-translation tracer | `runtime/hue_init.c` (the tracing part), `runtime/hue_path.c` and `runtime/hue_path.h` (the path translation part) | `hue-init`, an executable | Starts a program as `hue-init <command> [args...]`, traces it and its child processes with ptrace, and rewrites path arguments when a system call is entered (section 2) |
 | Shim | `runtime/hue_shim.c` | `libhueshim.so`, a shared library | Interposes 26 libc functions that deal with files, directories and running programs; rewrites the path first, then calls the real function (section 3) |
 
 The shim is used in the `LD_PRELOAD` way. The [image specification](image-spec.md) records under "Platform constraints" that the musl dynamic linker on this platform ignores `LD_PRELOAD`, and that consistency of the environment is provided by `hue-init`.
