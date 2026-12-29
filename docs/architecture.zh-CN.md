@@ -2,7 +2,7 @@
 
 [English](architecture.md) | [简体中文](architecture.zh-CN.md)
 
-本文说明 ohpcd-hue 现在是什么：它由哪些部分组成、怎样运行、与北辰终端 PolarisTerm 之间有哪些约定、文档与代码在哪些地方不一致、已知的限制，以及可以怎样演进。内容来自只读评审：没有构建，也没有在设备上运行。依据的版本：本仓库提交 `5b07126`（版本 0.1.0）；PolarisTerm 本机副本提交 `7559a50`（下文写作 `polaristerm/…`）；公司总体架构仓库的决定记录（下文提到时写作「公司总体架构仓库的决定记录」）。评审日期 2026-12-29。文中「行号」都指这些提交里的行号。没有核实的事项集中列在第 10 节。
+本文说明 ohpcd-hue 现在是什么：它由哪些部分组成、怎样运行、与北辰终端 PolarisTerm 之间有哪些约定、文档与代码在哪些地方不一致、已知的限制，以及可以怎样演进。内容来自只读评审：没有构建，也没有在设备上运行。依据的版本：本仓库提交 `8ee8462`（版本 0.1.0；初版评审依据 `5b07126`，之后路径转换部分拆到了 `runtime/hue_path.c`，修复方案批次 1 的七项修复合入，本文的行号和第 3 节的真值表已按 `8ee8462` 更新）；PolarisTerm 本机副本提交 `7559a50`（下文写作 `polaristerm/…`）；公司总体架构仓库的决定记录（下文提到时写作「公司总体架构仓库的决定记录」）。评审日期 2026-12-29。文中「行号」都指这些提交里的行号。没有核实的事项集中列在第 10 节。
 
 ## 1. 定位与边界
 
@@ -11,7 +11,7 @@
 | 部分 | 产物 | 做什么 | 依据 |
 |---|---|---|---|
 | 路径转换跟踪器 | `hue-init`，可执行文件 | 以 `hue-init <命令> [参数…]` 启动一个程序，用 ptrace 跟踪它和它的子进程，在系统调用进入时改写路径参数 | `runtime/hue_init.c:1-13` |
-| 垫片 | `libhueshim.so`，共享库 | 按 `LD_PRELOAD` 的方式接管 26 个 C 库函数 | `runtime/hue_shim.c:1-4`、`docs/how-it-works.zh-CN.md:172-182` |
+| 垫片 | `libhueshim.so`，共享库 | 按 `LD_PRELOAD` 的方式接管 26 个 C 库函数 | `runtime/hue_shim.c:1-4`、`docs/how-it-works.zh-CN.md:175-185` |
 
 `runtime/` 下是三个 C 源文件和一个头文件：`hue_init.c` 是 ptrace 跟踪部分；`hue_path.c` 和 `hue_path.h` 是路径转换部分（读配置、`translate_path`、`reverse_translate`），它和 `hue_init.c` 一起链接进 `hue-init`；`hue_shim.c` 是垫片。
 
@@ -22,9 +22,9 @@
 **不是什么。**
 
 - 不是容器引擎的管理部分：镜像仓库、构建、任务列表、资源监控都不在本仓库（`polaristerm/src/main/hue.ts:1-12`、`polaristerm/src/preload/index.ts:128-147`）。
-- 不是命令行工具：`hue-init` 只有一种用法，没有子命令（`runtime/hue_init.c:13`、`386-390`）。
+- 不是命令行工具：`hue-init` 只有一种用法，没有子命令（`runtime/hue_init.c:13`、`264-267`）。
 - 不是安全边界：它不改变进程的身份和权限，没有命名空间、挂载点或 chroot；若干系统目录和真实主目录按原路径交给内核（第 7.3 节）。PolarisTerm 的文档也写明「HUE 环境以应用自己的权限运行」（`polaristerm/docs/security.zh-CN.md:108`）。
-- 只支持 AArch64：代码使用 `struct user_pt_regs` 和 `asm/ptrace.h`（`runtime/hue_init.c:45`、`55`、`248-250`），系统调用编号也按 AArch64 写（`runtime/hue_init.c:78-92`）。
+- 只支持 AArch64：代码使用 `struct user_pt_regs` 和 `asm/ptrace.h`（`runtime/hue_init.c:45`、`55`、`216`、`255`），系统调用编号也按 AArch64 写（`runtime/hue_init.c:80-93`）。
 - 持续集成不编译：只检查脚本语法、用法输出和扫描（`.github/workflows/ci.yml:17-22`）。
 
 **与其他 ohpcd 仓库的关系。** 与 ohpcd-runner 没有代码往来：它的被跟踪文件里没有出现 HUE。ohpcd-artifacts 和 ohpcd-platform 对 HUE 有引用，引用的是制品清单里的 `image` 类别（说明是「HUE 镜像」）和版本条目里的 `hue_meta` 字段；PolarisTerm 的引擎从制品仓拉取镜像时读取 `hue_meta` 里的 shell 和环境变量（`polaristerm/src/main/hue.ts:390`、`432-438`）。这两处是制品清单上的约定，不是对本仓库代码的调用（检索方法见第 10 节第 12 条）。
@@ -33,12 +33,12 @@
 
 ### 2.1 hue-init 的启动流程
 
-<!-- 启动流程与跟踪选项：runtime/hue_init.c（main，第 386–420 行）。 -->
-1. 没有给出命令时打印用法，退出码 1（`runtime/hue_init.c:387-390`）。
-2. 读环境变量，每个变量只读一次（第 2.6 节；`runtime/hue_init.c:102-114`、`391`）。
-3. `fork`。失败时退出码 1（`runtime/hue_init.c:393-394`）。
-4. 子进程调用 `PTRACE_TRACEME`，失败时退出码 126；给自己发 `SIGSTOP`；用 `execvp` 运行命令，失败时退出码 127（`runtime/hue_init.c:396-406`）。子进程继承父进程的环境变量。
-5. 父进程等到子进程的第一次停顿，设置跟踪选项，再用 `PTRACE_SYSCALL` 让子进程继续（`runtime/hue_init.c:408-420`）。
+<!-- 启动流程与跟踪选项：runtime/hue_init.c（main，第 263–297 行）。 -->
+1. 没有给出命令时打印用法，退出码 1（`runtime/hue_init.c:264-267`）。
+2. 读环境变量，每个变量只读一次（第 2.6 节；`runtime/hue_path.c:25-39`、`runtime/hue_init.c:268`）。
+3. `fork`。失败时退出码 1（`runtime/hue_init.c:270-271`）。
+4. 子进程调用 `PTRACE_TRACEME`，失败时退出码 126；给自己发 `SIGSTOP`；用 `execvp` 运行命令，失败时退出码 127（`runtime/hue_init.c:273-283`）。子进程继承父进程的环境变量。
+5. 父进程等到子进程的第一次停顿，设置跟踪选项，再用 `PTRACE_SYSCALL` 让子进程继续（`runtime/hue_init.c:285-297`）。
 
 | 选项 | 作用 |
 |---|---|
@@ -51,143 +51,149 @@
 
 ### 2.2 跟踪循环与信号处理
 
-父进程循环调用 `waitpid(-1, …, __WALL)`，每处理一次停顿就用 `PTRACE_SYSCALL` 让被跟踪的进程继续；没有被跟踪的进程时循环结束（`runtime/hue_init.c:423-428`、`484`）。最初那个子进程退出或被信号终止时，循环结束，其他被跟踪的进程不再等待（`runtime/hue_init.c:430-439`）。
+父进程循环调用 `waitpid(-1, …, __WALL)`，每处理一次停顿就用 `PTRACE_SYSCALL` 让被跟踪的进程继续；没有被跟踪的进程时循环结束（`runtime/hue_init.c:300-305`、`361`）。最初那个子进程退出或被信号终止时，循环结束，其他被跟踪的进程不再等待（`runtime/hue_init.c:307-316`）。
 
-<!-- 信号处理：runtime/hue_init.c 第 442–484 行。 -->
+<!-- 信号处理：runtime/hue_init.c 第 319–361 行。 -->
 | 停顿时的信号 | 处理 | 依据 |
 |---|---|---|
-| `SIGTRAP` 加 `0x80`（系统调用停顿） | 按 2.3 节处理 | `runtime/hue_init.c:446-471` |
-| `SIGTRAP`（执行新程序、退出、`fork`、`clone` 等事件，以及断点） | 丢弃，不转发 | `runtime/hue_init.c:472-476` |
-| `SIGSTOP`、`SIGTSTP`、`SIGTTIN`、`SIGTTOU` | 丢弃，不转发 | `runtime/hue_init.c:477-479` |
-| 其他信号 | 转发给被跟踪的进程 | `runtime/hue_init.c:480-484` |
+| `SIGTRAP` 加 `0x80`（系统调用停顿） | 按 2.3 节处理 | `runtime/hue_init.c:323-348` |
+| `SIGTRAP`（执行新程序、退出、`fork`、`clone` 等事件，以及断点） | 丢弃，不转发 | `runtime/hue_init.c:349-353` |
+| `SIGSTOP`、`SIGTSTP`、`SIGTTIN`、`SIGTTOU` | 丢弃，不转发 | `runtime/hue_init.c:354-356` |
+| 其他信号 | 转发给被跟踪的进程 | `runtime/hue_init.c:357-361` |
 
-`hue-init` 自己不处理信号：收到终止信号时按系统的默认方式退出，此时 `PTRACE_O_EXITKILL` 让被跟踪的进程一起结束（`runtime/hue_init.c:412-418`）。PolarisTerm 超时结束任务时向进程组发送 `SIGKILL`，`hue-init` 是这个进程组的组长（`polaristerm/src/main/hue.ts:787`、`823-826`）。
+`hue-init` 自己不处理信号：收到终止信号时按系统的默认方式退出，此时 `PTRACE_O_EXITKILL` 让被跟踪的进程一起结束（`runtime/hue_init.c:289-295`）。PolarisTerm 超时结束任务时向进程组发送 `SIGKILL`，`hue-init` 是这个进程组的组长（`polaristerm/src/main/hue.ts:787`、`823-826`）。
 
 ### 2.3 进入与返回的判断
 
-每次系统调用停顿，代码先用 `PTRACE_GET_SYSCALL_INFO` 取系统调用信息：报告「进入」时处理路径参数；否则处理 `getcwd` 的返回，并按一张翻转表判断是否按进入处理（`runtime/hue_init.c:446-470`、`docs/how-it-works.zh-CN.md:64`）。
+每次系统调用停顿，代码先用 `PTRACE_GET_SYSCALL_INFO` 取系统调用信息：报告「进入」时处理路径参数；否则处理 `getcwd` 的返回，并按一张翻转表判断是否按进入处理（`runtime/hue_init.c:323-347`、`docs/how-it-works.zh-CN.md:64`）。
 
 按代码阅读，这一调用有两处与手册不符。依据是评审机器上 `ptrace(2)` 手册对 `PTRACE_GET_SYSCALL_INFO` 的说明：结果写进 `data` 参数指向的结构体，`addr` 是它的大小，返回值是内核可写入的字节数。
 
-- 传给 `data` 的是 `iov` 的地址，而不是 `info` 的地址；`iov` 是 16 字节，内核一次写入的字节数多于 16（`runtime/hue_init.c:450-451`）。
-- 用返回值等于 0 判断成功，而手册说明成功时返回可写入的字节数（`runtime/hue_init.c:451`）。
+- 传给 `data` 的是 `iov` 的地址，而不是 `info` 的地址；`iov` 是 16 字节，内核一次写入的字节数多于 16（`runtime/hue_init.c:327-328`）。
+- 用返回值等于 0 判断成功，而手册说明成功时返回可写入的字节数（`runtime/hue_init.c:328`）。
 
-由此推断，实际起作用的是翻转表：每个进程号第一次停顿按进入处理，之后进入、返回交替（`runtime/hue_init.c:273-287`）。翻转表最多记 64 个进程号（`runtime/hue_init.c:274`）。这个推断没有在设备上核实（第 10 节第 2 条）。
+由此推断，实际起作用的是翻转表：每个进程号第一次停顿按进入处理，之后进入、返回交替（`runtime/hue_init.c:173-182`）。翻转表最多记 64 个进程号（`runtime/hue_init.c:172-173`）。这个推断没有在设备上核实（第 10 节第 2 条）。
 
 ### 2.4 退出码
 
-<!-- 退出码：runtime/hue_init.c（main，第 386–439 行）。 -->
+<!-- 退出码：runtime/hue_init.c（main，第 263–316 行）。 -->
 | 退出码 | 何时 | 依据 |
 |---|---|---|
-| 1 | 没有给出命令；`fork` 失败 | `runtime/hue_init.c:387-394` |
-| 126 | 子进程 `PTRACE_TRACEME` 失败 | `runtime/hue_init.c:397-400` |
-| 127 | 子进程 `execvp` 失败 | `runtime/hue_init.c:403-405` |
-| 最初那个子进程的退出码 | 子进程正常退出 | `runtime/hue_init.c:430-431` |
-| 128 加信号编号 | 子进程被信号终止 | `runtime/hue_init.c:435-436` |
+| 1 | 没有给出命令；`fork` 失败 | `runtime/hue_init.c:264-271` |
+| 126 | 子进程 `PTRACE_TRACEME` 失败 | `runtime/hue_init.c:274-277` |
+| 127 | 子进程 `execvp` 失败 | `runtime/hue_init.c:280-282` |
+| 最初那个子进程的退出码 | 子进程正常退出 | `runtime/hue_init.c:307-308` |
+| 128 加信号编号 | 子进程被信号终止 | `runtime/hue_init.c:312-313` |
 
 ### 2.5 路径参数的改写方式
 
-- 按进入处理时，读出路径参数指向的字符串；只有以 `/` 开头的路径才翻译，相对路径不改写（`runtime/hue_init.c:248-255`）。
-- 翻译后的路径不覆盖原来的字符串，而是写进被跟踪进程栈上的一块暂存区（栈指针减 64 KiB，地址对齐到 8 字节），再把参数寄存器改成暂存区的地址（`runtime/hue_init.c:135-152`、`258-270`）。
-- 暂存区写不进去时，保留原来的路径（`runtime/hue_init.c:258-259`）。
-- `getcwd` 在进入时记下缓冲区地址，返回时把缓冲区里的物理路径反向翻译并改写返回值；新路径放不进缓冲区时保留物理路径（`runtime/hue_init.c:338-354`、`359`）。
+- 按进入处理时，读出路径参数指向的字符串；只有以 `/` 开头的路径才翻译，相对路径不改写（`runtime/hue_init.c:143-151`）。
+- 翻译后的路径不覆盖原来的字符串，而是写进被跟踪进程栈上的一块暂存区（栈指针减 64 KiB，地址对齐到 8 字节），再把参数寄存器改成暂存区的地址（`runtime/hue_init.c:120-137`、`156-168`）。
+- 暂存区写不进去时，保留原来的路径（`runtime/hue_init.c:156-157`）。
+- 路径参数在 `PATH_MAX`（4096）个字节之内没有结尾的空字符，或者翻译结果放不进缓冲区时，不改写，并向标准错误打印一行日志（`runtime/hue_init.c:95-96`、`144-149`；`runtime/hue_path.c:41-59`）。
+- `getcwd` 在进入时记下缓冲区地址，返回时把缓冲区里的物理路径反向翻译并改写返回值；新路径放不进缓冲区时保留物理路径（`runtime/hue_init.c:215-231`、`236`）。
 
 ### 2.6 环境变量
 
-<!-- 环境变量：runtime/hue_init.c（load_config，第 102–114 行）。 -->
+<!-- 环境变量：runtime/hue_path.c（load_config，第 25–39 行）。 -->
 | 变量 | 没有设置时 | 用途 | 依据 |
 |---|---|---|---|
-| `HUE_IMAGE_ROOT` | 空，表示没有镜像 | 镜像根目录；为空时第 3.1 节的第 7、8、10 条不生效 | `runtime/hue_init.c:104-105`、`198`、`237` |
-| `HUE_JOB_HOME` | `/tmp/hue-job-home` | `/root` 翻译到这里；它的 `.hue-upper` 子目录是上层目录 | `runtime/hue_init.c:106-107`、`112`、`187-190` |
-| `HUE_JOB_TMP` | `/tmp/hue-job-tmp` | `/tmp` 翻译到这里 | `runtime/hue_init.c:108-109`、`193-196` |
-| `HUE_HOME_REAL` | `/storage/Users/currentUser` | 真实主目录 | `runtime/hue_init.c:110-111`、`162` |
-| `HUE_TRACE_DEBUG` | 关闭 | 设置后向标准错误打印改写日志 | `runtime/hue_init.c:113`、`261`、`353` |
+| `HUE_IMAGE_ROOT` | 空，表示没有镜像 | 镜像根目录；为空时第 3.1 节的第 2 条不检查镜像里的同名路径，第 3、7、8、10 条不生效 | `runtime/hue_path.c:27-28`、`122`、`149`、`186` |
+| `HUE_JOB_HOME` | `/tmp/hue-job-home` | `/root` 翻译到这里；它的 `.hue-upper` 子目录是上层目录 | `runtime/hue_path.c:29-30`、`35`、`140-141` |
+| `HUE_JOB_TMP` | `/tmp/hue-job-tmp` | `/tmp` 翻译到这里 | `runtime/hue_path.c:31-32`、`145-146` |
+| `HUE_HOME_REAL` | `/storage/Users/currentUser` | 真实主目录 | `runtime/hue_path.c:33-34`、`112` |
+| `HUE_TRACE_DEBUG` | 关闭 | 未设置、空串或 `0` 时关闭，其他取值打开；打开后向标准错误打印改写日志 | `runtime/hue_path.c:36-38`；`runtime/hue_init.c:130`、`159`、`166`、`230` |
 
-路径超过 4095 字节时，先截断再翻译（`runtime/hue_init.c:117-131`、`251`）。
+路径参数在 `PATH_MAX` 个字节之内没有结尾的空字符时不改写（`runtime/hue_init.c:95-96`、`144-149`）；翻译结果放不进缓冲区时也不改写（`runtime/hue_path.c:41-59`）。两种情况都向标准错误打印一行日志，不论 `HUE_TRACE_DEBUG` 是否打开。
 
 ### 2.7 垫片的加载方式与作用
 
-垫片是共享库，靠 `LD_PRELOAD` 加载进进程；构造函数在加载时读配置（`runtime/hue_shim.c:423`、`35-50`）。只有设置了 `HUE_SHIM_ON`，并且 `HUE_HOME_REAL` 和 `HUE_HOME_PRIV` 都已设置时，它才改写路径（`runtime/hue_shim.c:36-49`）。它接管 26 个 C 库函数（`scripts/build.sh:109-111`），做三件事：路径映射、两层目录的覆盖层、目录列表合并（`docs/how-it-works.zh-CN.md:136-170`）。
+垫片是共享库，靠 `LD_PRELOAD` 加载进进程；构造函数在加载时读配置（`runtime/hue_shim.c:423`、`35-50`）。只有设置了 `HUE_SHIM_ON`，并且 `HUE_HOME_REAL` 和 `HUE_HOME_PRIV` 都已设置时，它才改写路径（`runtime/hue_shim.c:36-49`）。它接管 26 个 C 库函数（`scripts/build.sh:109-111`），做三件事：路径映射、两层目录的覆盖层、目录列表合并（`docs/how-it-works.zh-CN.md:139-173`）。
 
 PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删掉 `LD_PRELOAD` 和 `HUE_SHIM_ON`（`polaristerm/src/main/hue.ts:756-757`），它的文档写明 `libhueshim.so` 不参与（`polaristerm/docs/known-limitations.zh-CN.md:54`）。镜像规范也写明这个平台的动态链接器忽略 `LD_PRELOAD`（`docs/image-spec.zh-CN.md:13`）。垫片仍然被编译、核对和分发（第 6 节第 10 条）。
 
 ### 2.8 构建脚本
 
-`scripts/build.sh` 用 DevEco Studio 自带的 OpenHarmony SDK 交叉编译两个产物（`scripts/build.sh:64-88`、`191-197`）。
+`scripts/build.sh` 用 DevEco Studio 自带的 OpenHarmony SDK 交叉编译两个产物（`scripts/build.sh:64-106`、`190-202`）。
 
-<!-- 编译参数：scripts/build.sh 第 195、270、271 行。 -->
+<!-- 编译参数：scripts/build.sh 第 200、275、276 行。 -->
 | 产物 | 源文件 | 编译参数 | 依据 |
 |---|---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos`、`--sysroot=<SDK 的 sysroot>`、`-O2` | `scripts/build.sh:195`、`270` |
-| `dist/libhueshim.so` | `runtime/hue_shim.c` | 同上，另加 `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:271` |
+| `dist/hue-init` | `runtime/hue_init.c`、`runtime/hue_path.c` | `--target=aarch64-linux-ohos`、`--sysroot=<SDK 的 sysroot>`、`-O2` | `scripts/build.sh:200`、`275` |
+| `dist/libhueshim.so` | `runtime/hue_shim.c` | 同上，另加 `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:276` |
 
-新编译的文件先在临时目录里核对：架构是 ELF64、小端、AArch64；`hue-init` 的程序解释器是 `/lib/ld-musl-aarch64.so.1`；只依赖 `libc.so`；`hue-init` 不导出程序自己的符号但保留符号表，`libhueshim.so` 导出的正是 26 个垫片函数（`scripts/build.sh:125-180`）。核对通过才写进 `dist/`，并写出 `dist/SHA256SUMS`（`scripts/build.sh:272-290`）。
+新编译的文件先在临时目录里核对：架构是 ELF64、小端、AArch64；`hue-init` 的程序解释器是 `/lib/ld-musl-aarch64.so.1`；只依赖 `libc.so`；`hue-init` 不导出程序自己的符号但保留符号表，`libhueshim.so` 导出的正是 26 个垫片函数（`scripts/build.sh:125-188`）。核对通过才写进 `dist/`，并写出 `dist/SHA256SUMS`（`scripts/build.sh:277-295`）。
 
-`--sign` 另外给 `hue-init` 签名，签名后的文件是 `dist/hue-init.signed`；缺省自签，给出三个证书环境变量时用证书签名（`scripts/build.sh:199-253`、`276-279`）。安装包里的 `hue-init` 是签名后的那一份（`docs/build.zh-CN.md:62-65`）。
+`--sign` 另外给 `hue-init` 签名，签名后的文件是 `dist/hue-init.signed`；缺省自签，给出三个证书环境变量时用证书签名（`scripts/build.sh:204-258`、`281-283`）。安装包里的 `hue-init` 是签名后的那一份（`docs/build.zh-CN.md:62-65`）。
 
 ## 3. 路径转换规则真值表
 
 ### 3.1 translate_path
 
-`translate_path` 自上而下判断，命中一条即止（`runtime/hue_init.c:155-245`）。下表「顺序」和「条件」两列与 `docs/how-it-works.zh-CN.md:82-94` 的表格逐行对应。`$IMAGE`、`$JOB_HOME`、`$JOB_TMP`、`$HOME_REAL` 分别是 `HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值；「上层目录」是 `$JOB_HOME/.hue-upper`（`runtime/hue_init.c:112`）。
+`translate_path` 在匹配规则之前先规范化路径，然后自上而下判断，命中一条即止（`runtime/hue_path.c:65-95`、`98-193`）。下表「顺序」「条件」「结果」三列与 `docs/how-it-works.zh-CN.md:86-96` 的表格逐行对应。「依据」是 `runtime/hue_path.c` 的行号；「用例」是 `scripts/test_host.sh` 运行的 `tests/test_hue_path.c` 里覆盖这一条的用例编号。`$IMAGE`、`$JOB_HOME`、`$JOB_TMP`、`$HOME_REAL` 分别是 `HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值；「上层目录」是 `$JOB_HOME/.hue-upper`（`runtime/hue_path.c:35`）。
 
-| 顺序 | 条件 | 结果 | 依据（`runtime/hue_init.c`） |
+| 顺序 | 条件 | 结果 | 依据（`runtime/hue_path.c`） | 用例 |
+|---|---|---|---|---|
+| 1 | 路径不以 `/` 开头 | 不变 | 99-100 | T-01、N-01 |
+| 2 | 路径以 `$HOME_REAL` 开头，余下部分以 `/usr/local` 开头 | 上层目录里的同名路径存在，用它；否则，`HUE_IMAGE_ROOT` 已设置时，`$IMAGE` 里的同名路径存在，用它；否则用上层目录里的路径 | 112-118、122-126 | T-03 到 T-06、E-03、E-13 |
+| 3 | 路径以 `$HOME_REAL` 开头，余下部分以 `/.hue` 开头，并且 `HUE_IMAGE_ROOT` 已设置 | `$IMAGE` 加上 `/.hue` 之后的部分 | 129-130 | T-07、E-03 |
+| 4 | 路径以 `$HOME_REAL` 开头，其余情况（包括 `HUE_IMAGE_ROOT` 为空时余下部分以 `/.hue` 开头） | 不变 | 132-136 | T-08、E-04、E-12、E-21、E-26 |
+| 5 | 路径是 `/root`，或以 `/root/` 开头 | `$JOB_HOME` 加上去掉 `/root` 后的部分 | 140-141 | T-09、E-01、E-10、E-16、E-25 |
+| 6 | 路径是 `/tmp`，或以 `/tmp/` 开头 | `$JOB_TMP` 加上去掉 `/tmp` 后的部分 | 145-146 | T-10、E-01、E-10、E-24 |
+| 7 | `HUE_IMAGE_ROOT` 已设置，路径以 `$IMAGE` 开头 | 不变 | 149-155 | T-11、E-02、N-03 |
+| 8 | `HUE_IMAGE_ROOT` 已设置，路径是 `/bin`、`/usr/bin`，以 `/bin/`、`/usr/bin/` 开头，或以 `/usr/local/` 开头 | `$IMAGE` 加上原路径 | 156-164 | T-12 到 T-14、E-01、E-05、E-17 |
+| 9 | 路径是下列之一，或以「下列之一加 `/`」开头：`/proc`、`/sys`、`/dev`、`/system`、`/storage`、`/data`、`/lib`、`/lib64`、`/usr/lib`、`/usr/lib64`、`/vendor`、`/chip_prod`、`/dlpi`、`/sys_prod`、`/etc` | 不变 | 171-183 | T-15、N-02、E-02 |
+| 10 | `HUE_IMAGE_ROOT` 已设置，其余情况 | `$IMAGE` 加上原路径（`/` 本身也翻译成 `$IMAGE`） | 186-187 | T-16、E-14、E-06、E-07、E-15、E-16、E-20、E-22、E-23、E-26 |
+| 11 | 其余情况 | 不变 | 191-192 | T-17、E-08、E-09、E-11 |
+
+规则表之外，代码里还有下面这些判断。它们是修复方案批次 1 带来的，或者是规则表里没有写出来的细节；每一项都决定了上表某些用例的结果：
+
+| 事项 | 规则 | 依据（`runtime/hue_path.c`） | 用例 |
 |---|---|---|---|
-| 1 | 路径不以 `/` 开头 | 不变 | 157 |
-| 2 | 路径以 `$HOME_REAL` 开头，余下部分以 `/usr/local` 开头 | 上层目录里的同名路径存在，用它；否则 `$IMAGE` 里的同名路径存在，用它；否则用上层目录里的路径 | 162-174 |
-| 3 | 路径以 `$HOME_REAL` 开头，余下部分以 `/.hue` 开头 | `$IMAGE` 加上 `/.hue` 之后的部分 | 175-179 |
-| 4 | 路径以 `$HOME_REAL` 开头，其余情况 | 不变 | 180-183 |
-| 5 | 路径是 `/root`，或以 `/root/` 开头 | `$JOB_HOME` 加上去掉 `/root` 后的部分 | 187-190 |
-| 6 | 路径是 `/tmp`，或以 `/tmp/` 开头 | `$JOB_TMP` 加上去掉 `/tmp` 后的部分 | 193-196 |
-| 7 | `HUE_IMAGE_ROOT` 已设置，路径以 `$IMAGE` 开头 | 不变 | 198-203 |
-| 8 | `HUE_IMAGE_ROOT` 已设置，路径是 `/bin`、`/usr/bin`，以 `/bin/`、`/usr/bin/` 开头，或以 `/usr/local/` 开头 | `$IMAGE` 加上原路径 | 204-216 |
-| 9 | 路径是下列之一，或以「下列之一加 `/`」开头：`/proc`、`/sys`、`/dev`、`/system`、`/storage`、`/data`、`/lib`、`/lib64`、`/usr/lib`、`/usr/lib64`、`/vendor`、`/chip_prod`、`/dlpi`、`/sys_prod`、`/etc` | 不变 | 222-234 |
-| 10 | `HUE_IMAGE_ROOT` 已设置，其余情况 | `$IMAGE` 加上原路径（`/` 本身也翻译成 `$IMAGE`） | 236-240 |
-| 11 | 其余情况 | 不变 | 242-244 |
-
-与 `docs/how-it-works.zh-CN.md` 2.4 节的表格相比，结果和顺序都一致。代码里另有三处文档没有写的细节：
-
-- 第 2、3、4 条只比较字符串前缀，不检查 `$HOME_REAL` 之后是不是 `/` 或结尾（`runtime/hue_init.c:162`）；第 2、3 条对 `/usr/local`、`/.hue` 也只比较前缀（`runtime/hue_init.c:164`、`175`）。
-- 第 2 条的存在性检查由跟踪器自己调用 `access` 完成（`runtime/hue_init.c:170-171`）。上层和镜像里都没有时，新文件写进上层；上层没有而镜像里有时，改写的结果是镜像里的路径（第 7.2 节第 8 条）。
-- 第 9 条不受 `HUE_IMAGE_ROOT` 是否设置的影响：这段判断在第 198 行的判断之外（`runtime/hue_init.c:222-234`）。
+| 规范化（匹配规则之前） | 去掉 `.` 这一段，把连续的斜杠合成一个，去掉紧跟在根后面的 `..`；其余的 `..` 保持原样，结尾的斜杠保留。规范化后的路径用来匹配规则；不改写时输出的是原路径，不是规范化之后的 | 65-95（`normalize`）、102-106；135、153、180、191 | E-15、E-16、E-17 |
+| 前缀的边界 | 第 2、3、4 条要求 `$HOME_REAL` 后面是结尾或 `/`；第 2 条要求 `/usr/local` 后面是结尾或 `/`；第 3 条要求 `/.hue` 后面是结尾或 `/`；第 7 条要求 `$IMAGE` 后面是结尾或 `/`。前缀后面是别的字符的路径不算在这个前缀之下 | 112、114、129、152 | E-19、E-20、E-21、E-26 |
+| 没有镜像时的第 2 条 | `HUE_IMAGE_ROOT` 为空时不检查 `$IMAGE` 里的同名路径：上层目录里有就用上层目录里的路径，否则仍用上层目录里的路径 | 122-126 | E-13 |
+| 没有镜像时的第 3 条 | `HUE_IMAGE_ROOT` 为空时第 3 条不生效，`$HOME_REAL/.hue/…` 落到第 4 条，不变 | 129 | E-12 |
+| 翻译结果放不进缓冲区 | 上层目录里的路径、`$IMAGE` 里的同名路径或 `$IMAGE` 加上原路径放不进 `PATH_MAX` 个字节时，不截断、不改写：返回 0，输出原路径，向标准错误打印一行日志 | 41-59（`join_fits`、`too_long`、`emit`）、117、123 | E-18 |
+| 第 2 条的存在性检查 | 由跟踪器自己调用 `access` 完成，按跟踪器的身份和物理路径判断。上层和镜像里都没有时，新文件写进上层；上层没有而镜像里有时，改写的结果是镜像里的路径（第 7.2 节第 8 条） | 118、124、126 | T-03 到 T-06 |
+| 第 9 条与镜像无关 | 第 9 条的判断不在「`HUE_IMAGE_ROOT` 已设置」（149 行）之内，没有镜像时也先于第 11 条判断 | 149、171-183 | 没有单独的用例：没有镜像时系统目录的路径按第 9 条和第 11 条都是不变 |
 
 ### 3.2 getcwd 的反向翻译
 
-`getcwd` 返回时，`reverse_translate` 按下面的顺序判断（`runtime/hue_init.c:290-308`），与 `docs/how-it-works.zh-CN.md:96-104` 的表格逐行对应：
+`getcwd` 返回时，`reverse_translate` 按下面的顺序判断（`runtime/hue_path.c:196-211`），下表与 `docs/how-it-works.zh-CN.md:102-107` 的表格逐行对应：
 
-| 顺序 | 条件 | 结果 | 依据（`runtime/hue_init.c`） |
-|---|---|---|---|
-| 1 | 以 `$JOB_HOME` 开头，其后是结尾或 `/` | `/root` 加上去掉 `$JOB_HOME` 后的部分 | 291-294 |
-| 2 | 以 `$JOB_TMP` 开头，其后是结尾或 `/` | `/tmp` 加上去掉 `$JOB_TMP` 后的部分 | 295-297 |
-| 3 | 以 `$IMAGE/storage/Users/currentUser` 开头，其后是结尾或 `/` | 去掉这一前缀后的部分 | 298-303 |
-| 4 | 以 `$IMAGE` 开头，其后是结尾或 `/` | 去掉 `$IMAGE` 后的部分 | 304-306 |
-| 5 | 其余情况 | 不变 | 307 |
+| 顺序 | 条件 | 结果 | 依据（`runtime/hue_path.c`） | 用例 |
+|---|---|---|---|---|
+| 1 | 以 `$JOB_HOME` 开头，其后是结尾或 `/` | `/root` 加上去掉 `$JOB_HOME` 后的部分 | 198-200 | G-01、G-09 |
+| 2 | 以 `$JOB_TMP` 开头，其后是结尾或 `/` | `/tmp` 加上去掉 `$JOB_TMP` 后的部分 | 201-203 | G-02 |
+| 3 | `HUE_IMAGE_ROOT` 已设置，以 `$IMAGE` 开头，其后是结尾或 `/` | 去掉 `$IMAGE` 后的部分；什么也不剩时（`cd /` 之后 `getcwd` 的结果）输出 `/` | 206-209（空结果是 208 行） | G-03、G-04、G-05 |
+| 4 | 其余情况 | 不变 | 210 | G-06（前缀后面是别的字符）、G-07、G-08、G-10 |
 
-前四条各自要求对应的前缀不为空（`runtime/hue_init.c:291`）。反向翻译之后还要过两道检查才写回缓冲区：系统调用失败时不写；新路径连结尾的空字符在内超过返回的长度时不写，保留物理路径（`runtime/hue_init.c:343`、`348`）。
+前三条各自要求对应的前缀不为空（`runtime/hue_path.c:197-198`、`201`、`206`）。原来在第 2、3 条之间还有一条「以 `$IMAGE/storage/Users/currentUser` 开头就去掉这一前缀」，批次 1 已删掉（`runtime/hue_path.c:204-205` 的注释）：正向翻译不把任何路径翻译到这个位置之下，这类路径现在按第 3 条处理，去掉 `$IMAGE` 得到 `/storage/Users/currentUser/…`；没有镜像时按第 4 条不变（G-03、G-08、G-10）。反向翻译之后还要过两道检查才写回缓冲区：系统调用失败时不写；新路径连结尾的空字符在内超过返回的长度时不写，保留物理路径（`runtime/hue_init.c:220`、`225`）。
 
 ## 4. 系统调用覆盖清单
 
-`handle_syscall_entry` 只处理下表里有编号定义的那些系统调用（`runtime/hue_init.c:79-92`、`357-384`）。「改写」指第 2.5 节的做法。「有编号但没有处理」指源文件里定义了编号，`switch` 里没有对应的分支。「没有处理」指既没有编号定义，也没有分支。没有在源文件里定义的编号，取自评审机器上的 Linux UAPI 头文件 `asm-generic/unistd.h`（AArch64 使用这份编号；源文件里定义的编号与它一致）。
+`handle_syscall_entry` 只处理下表里有编号定义的那些系统调用（`runtime/hue_init.c:80-93`、`234-261`）。「改写」指第 2.5 节的做法。「有编号但没有处理」指源文件里定义了编号，`switch` 里没有对应的分支。「没有处理」指既没有编号定义，也没有分支。没有在源文件里定义的编号，取自评审机器上的 Linux UAPI 头文件 `asm-generic/unistd.h`（AArch64 使用这份编号；源文件里定义的编号与它一致）。
 
 | 系统调用 | 编号 | 状态 | 改写哪个参数 | 依据 |
 |---|---|---|---|---|
-| `openat` | 56 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:363`、`89` |
-| `execve` | 221 | 改写 | 第 1 个，程序路径 | `runtime/hue_init.c:364`、`92` |
-| `newfstatat` | 79 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:365`、`91` |
-| `statx` | 291 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:373`、`79` |
-| `unlinkat` | 35 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:366`、`83` |
-| `mkdirat` | 34 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:367`、`82` |
-| `symlinkat` | 36 | 按第 2 个参数处理，但它是目录描述符，读不出路径，所以没有参数被改写；第 1 个（链接目标）和第 3 个（链接路径）不改写 | 无 | `runtime/hue_init.c:368`、`84`、`117-131` |
-| `linkat` | 37 | 有编号，没有处理 | 无 | `runtime/hue_init.c:85`；`switch` 在 362-375 |
-| `renameat` | 38 | 只改写第 2 个，旧路径；第 4 个（新路径）不改写 | 第 2 个 | `runtime/hue_init.c:369`、`86` |
-| `renameat2` | 276 | 没有处理 | 无 | `runtime/hue_init.c:79-92` 里没有编号，362-375 里没有分支 |
-| `faccessat` | 48 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:370`、`88` |
+| `openat` | 56 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:240`、`89` |
+| `execve` | 221 | 改写 | 第 1 个，程序路径 | `runtime/hue_init.c:241`、`92` |
+| `newfstatat` | 79 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:242`、`91` |
+| `statx` | 291 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:250`、`79` |
+| `unlinkat` | 35 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:243`、`83` |
+| `mkdirat` | 34 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:244`、`82` |
+| `symlinkat` | 36 | 按第 2 个参数处理，但它是目录描述符，读不出路径，所以没有参数被改写；第 1 个（链接目标）和第 3 个（链接路径）不改写 | 无 | `runtime/hue_init.c:245`、`84`、`101-116` |
+| `linkat` | 37 | 有编号，没有处理 | 无 | `runtime/hue_init.c:85`；`switch` 在 239-252 |
+| `renameat` | 38 | 只改写第 2 个，旧路径；第 4 个（新路径）不改写 | 第 2 个 | `runtime/hue_init.c:246`、`86` |
+| `renameat2` | 276 | 没有处理 | 无 | `runtime/hue_init.c:80-93` 里没有编号，239-252 里没有分支 |
+| `faccessat` | 48 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:247`、`88` |
 | `faccessat2` | 439 | 没有处理 | 无 | 同上 |
-| `readlinkat` | 78 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:371`、`90` |
-| `chdir` | 49 | 改写 | 第 1 个，路径 | `runtime/hue_init.c:372`、`81` |
-| `getcwd` | 17 | 不改写参数；返回时反向翻译缓冲区 | 无 | `runtime/hue_init.c:359`、`338-354`、`80` |
-| `truncate` | 45 | 有编号，没有处理 | 无 | `runtime/hue_init.c:87`；`switch` 在 362-375 |
-| `fchmodat` | 53 | 没有处理 | 无 | `runtime/hue_init.c:79-92` 里没有编号，362-375 里没有分支 |
+| `readlinkat` | 78 | 改写 | 第 2 个，路径 | `runtime/hue_init.c:248`、`90` |
+| `chdir` | 49 | 改写 | 第 1 个，路径 | `runtime/hue_init.c:249`、`81` |
+| `getcwd` | 17 | 不改写参数；返回时反向翻译缓冲区 | 无 | `runtime/hue_init.c:236`、`215-231`、`80` |
+| `truncate` | 45 | 有编号，没有处理 | 无 | `runtime/hue_init.c:87`；`switch` 在 239-252 |
+| `fchmodat` | 53 | 没有处理 | 无 | `runtime/hue_init.c:80-93` 里没有编号，239-252 里没有分支 |
 | `fchmodat2` | 452 | 没有处理 | 无 | 同上 |
 | `fchownat` | 54 | 没有处理 | 无 | 同上 |
 | `utimensat` | 88 | 没有处理 | 无 | 同上 |
@@ -195,7 +201,7 @@ PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删�
 | `execveat` | 281 | 没有处理 | 无 | 同上 |
 | `openat2` | 437 | 没有处理 | 无 | 同上 |
 
-其他带路径参数的系统调用（例如 `statfs`、`name_to_handle_at`）同样没有处理。所有改写都只针对以 `/` 开头的路径：带目录描述符的相对路径不改写（`runtime/hue_init.c:253`）。C 库的各个函数实际发出哪个系统调用（例如 `rename` 发出 `renameat` 还是 `renameat2`）没有核实（第 10 节第 4 条）。
+其他带路径参数的系统调用（例如 `statfs`、`name_to_handle_at`）同样没有处理。所有改写都只针对以 `/` 开头的路径：带目录描述符的相对路径不改写（`runtime/hue_init.c:151`）。C 库的各个函数实际发出哪个系统调用（例如 `rename` 发出 `renameat` 还是 `renameat2`）没有核实（第 10 节第 4 条）。
 
 ## 5. 与 PolarisTerm 的接口契约
 
@@ -219,7 +225,7 @@ PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删�
 
 ### 5.3 环境变量
 
-<!-- 环境变量：polaristerm/src/main/hue.ts（buildEnv、hueRunGo、hueShellEnv、构建的 RUN 步骤、hueTmpBacking）；读取它们的是 runtime/hue_init.c 第 102–114 行。 -->
+<!-- 环境变量：polaristerm/src/main/hue.ts（buildEnv、hueRunGo、hueShellEnv、构建的 RUN 步骤、hueTmpBacking）；读取它们的是 runtime/hue_path.c 第 25–39 行。 -->
 | 变量 | 任务 | 环境里的终端会话 | 构建的 `RUN` 步骤 | 依据（`polaristerm/src/main/hue.ts`） |
 |---|---|---|---|---|
 | `HUE_IMAGE_ROOT` | 应用数据目录下 `hue/roots/<镜像编号>` | 同左 | 正在构建的镜像的根目录 | 55、60、762、860、1180 |
@@ -230,7 +236,7 @@ PolarisTerm 现在运行任务时不用垫片：经 `hue-init` 运行之前删�
 
 临时目录的落点：系统的 `/tmp` 可写时是 `/tmp/hue/<任务编号>/tmp`（终端会话用 `shell-<镜像标签>` 代替任务编号），否则是任务目录下的 `tmp/`（`polaristerm/src/main/hue.ts:612-636`）。任务目录在应用数据目录下的 `hue/tmp/` 里（`polaristerm/src/main/hue.ts:740`）。
 
-任务经 `hue-init` 运行时，PolarisTerm 从环境里删掉 `LD_PRELOAD`、`HUE_SHIM_ON`、`HUE_DENY`、`HUE_HOME_PRIV`、`HUE_TMP_PHYS`（`polaristerm/src/main/hue.ts:756-761`）。`buildEnv` 设置的 `HUE_OV_VIEW`、`HUE_OV_LOWER`、`HUE_OV_UPPER` 没有删掉，`hue-init` 不读它们（`polaristerm/src/main/hue.ts:693-700`、`runtime/hue_init.c:102-114`）。任务的 `HOME` 是任务目录下 `home/` 的物理路径，`TMPDIR` 是 `/tmp`（`polaristerm/src/main/hue.ts:677`、`689`）。终端会话的 `HOME` 是 `/storage/Users/currentUser`（`polaristerm/src/main/hue.ts:853`）。
+任务经 `hue-init` 运行时，PolarisTerm 从环境里删掉 `LD_PRELOAD`、`HUE_SHIM_ON`、`HUE_DENY`、`HUE_HOME_PRIV`、`HUE_TMP_PHYS`（`polaristerm/src/main/hue.ts:756-761`）。`buildEnv` 设置的 `HUE_OV_VIEW`、`HUE_OV_LOWER`、`HUE_OV_UPPER` 没有删掉，`hue-init` 不读它们（`polaristerm/src/main/hue.ts:693-700`、`runtime/hue_path.c:25-39`）。任务的 `HOME` 是任务目录下 `home/` 的物理路径，`TMPDIR` 是 `/tmp`（`polaristerm/src/main/hue.ts:677`、`689`）。终端会话的 `HOME` 是 `/storage/Users/currentUser`（`polaristerm/src/main/hue.ts:853`）。
 
 ### 5.4 deps/hue.json 的取用方式
 
@@ -261,19 +267,19 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 
 | 编号 | 事项 | 规范 | 原理 | 终端 | 代码实际怎样 |
 |---|---|---|---|---|---|
-| 1 | HOME 的翻译 | `~/` 翻译到 `$JOB/home/`（86 行） | `/root` 翻译到 `$JOB_HOME`（88 行）；`$HOME_REAL` 的其余路径不变（87 行） | 终端会话的 `HOME` 是真实主目录（`polaristerm/src/main/hue.ts:853`）；任务的 `HOME` 是任务目录下 `home/` 的物理路径（同文件 677 行） | 与原理一致（`runtime/hue_init.c:180-190`） |
-| 2 | `/tmp` 的落点 | 择优：`/tmp`、`el2/base/cache`、`$HOME/tmp`（87 行） | `$JOB_TMP`（89 行） | 系统 `/tmp` 可写时是 `/tmp/hue/<编号>/tmp`，否则是任务目录下的 `tmp/`（`polaristerm/src/main/hue.ts:612-636`） | 与原理一致（`runtime/hue_init.c:193-196`） |
-| 3 | `/etc` | 透传，可覆盖（90 行）；镜像里有 `etc/`（43 行） | 第 9 条列为不变（92 行）；镜像的目录约定里也有 `etc/`（199 行） | 没有涉及 | `/etc` 在透传名单里（`runtime/hue_init.c:225`），没有覆盖的机制；镜像里的 `etc/` 不会经 `/etc/…` 的路径用到 |
-| 4 | 应用沙箱目录 | 屏蔽，返回 `EACCES`（92 行、141 行） | 没有写 | 垫片模式下设置 `HUE_DENY`（`polaristerm/src/main/hue.ts:691`），经 `hue-init` 运行时删掉它（同文件 759 行） | `/data` 在透传名单里（`runtime/hue_init.c:223`）；源文件里没有任何拒绝访问的代码 |
-| 5 | `~/.hue/` | 只读飞地，ptrace 拒写（88 行、148 行） | 翻译到镜像根目录之下（86 行、205 行） | 终端会话往 `$JOB_HOME/.hue/` 里写文件（`polaristerm/src/main/hue.ts:867-903`）；在环境里那是 `/root/.hue/`，按第 5 条翻译 | `$HOME_REAL/.hue/…` 翻译到 `$IMAGE/…`，返回「有改写」，不拒绝写入（`runtime/hue_init.c:175-179`） |
-| 6 | 其余路径 | 透传，原生行为（93 行） | 翻译到镜像根目录之下（93 行） | 帮助文字写「其余路径 镜像内（根语义）」（`polaristerm/src/main/hue.ts:884`） | 与原理一致（`runtime/hue_init.c:236-240`） |
-| 7 | 两层目录（`~/usr/local`） | 写已有文件先复制到上层；删除下层文件写删除标记；目录列表合并（95-103 行） | 先看上层，再看镜像（85 行、206 行） | 没有涉及 | 只做路径选择：上层有就用上层，否则镜像里有就用镜像，都没有用上层；没有复制、删除标记和目录合并（`runtime/hue_init.c:164-174`）。这些只在垫片里实现（`runtime/hue_shim.c:111-148`、`214-228`），垫片不参与运行 |
+| 1 | HOME 的翻译 | `~/` 翻译到 `$JOB/home/`（86 行） | `/root` 翻译到 `$JOB_HOME`（90 行）；`$HOME_REAL` 的其余路径不变（89 行） | 终端会话的 `HOME` 是真实主目录（`polaristerm/src/main/hue.ts:853`）；任务的 `HOME` 是任务目录下 `home/` 的物理路径（同文件 677 行） | 与原理一致（`runtime/hue_path.c:132-136`、`140-141`） |
+| 2 | `/tmp` 的落点 | 择优：`/tmp`、`el2/base/cache`、`$HOME/tmp`（87 行） | `$JOB_TMP`（91 行） | 系统 `/tmp` 可写时是 `/tmp/hue/<编号>/tmp`，否则是任务目录下的 `tmp/`（`polaristerm/src/main/hue.ts:612-636`） | 与原理一致（`runtime/hue_path.c:145-146`） |
+| 3 | `/etc` | 透传，可覆盖（90 行）；镜像里有 `etc/`（43 行） | 第 9 条列为不变（94 行）；镜像的目录约定里也有 `etc/`（202 行） | 没有涉及 | `/etc` 在透传名单里（`runtime/hue_path.c:174`），没有覆盖的机制；镜像里的 `etc/` 不会经 `/etc/…` 的路径用到 |
+| 4 | 应用沙箱目录 | 屏蔽，返回 `EACCES`（92 行、141 行） | 没有写 | 垫片模式下设置 `HUE_DENY`（`polaristerm/src/main/hue.ts:691`），经 `hue-init` 运行时删掉它（同文件 759 行） | `/data` 在透传名单里（`runtime/hue_path.c:172`）；源文件里没有任何拒绝访问的代码 |
+| 5 | `~/.hue/` | 只读飞地，ptrace 拒写（88 行、148 行） | 翻译到镜像根目录之下（88 行、208 行） | 终端会话往 `$JOB_HOME/.hue/` 里写文件（`polaristerm/src/main/hue.ts:867-903`）；在环境里那是 `/root/.hue/`，按第 5 条翻译 | `$HOME_REAL/.hue/…` 翻译到 `$IMAGE/…`，返回「有改写」，不拒绝写入（`runtime/hue_path.c:129-130`） |
+| 6 | 其余路径 | 透传，原生行为（93 行） | 翻译到镜像根目录之下（95 行） | 帮助文字写「其余路径 镜像内（根语义）」（`polaristerm/src/main/hue.ts:884`） | 与原理一致（`runtime/hue_path.c:186-187`） |
+| 7 | 两层目录（`~/usr/local`） | 写已有文件先复制到上层；删除下层文件写删除标记；目录列表合并（95-103 行） | 先看上层，再看镜像（87 行、209 行） | 没有涉及 | 只做路径选择：上层有就用上层，否则镜像里有就用镜像，都没有用上层；没有复制、删除标记和目录合并（`runtime/hue_path.c:114-126`）。这些只在垫片里实现（`runtime/hue_shim.c:111-148`、`214-228`），垫片不参与运行 |
 | 8 | 构建流程与管理命令 | HUE 面板、Huefile、`hue run`、`hue verify`、镜像注册（115-131 行、51 行、149-150 行）；自称「唯一约束来源」（3 行） | 没有写 | 构建由主进程解释 Dockerfile 的一部分指令完成（`polaristerm/src/main/hue.ts:9-10`、`1167-1209`、`polaristerm/docs/known-limitations.zh-CN.md:55`）；管理功能是主进程里的函数和进程间通道（`polaristerm/src/preload/index.ts:128-147`） | 本仓库里没有这些命令和面板；这些词只出现在规范里 |
 | 9 | 镜像的存放位置 | 设备存储路径 `…/files/hue/roots/<id>/`，以及用户主目录下的 `.hue/<tag>/`（53-62 行） | 没有写 | 应用数据目录下的 `hue/`（`polaristerm/docs/security.zh-CN.md:108`、`polaristerm/src/main/index.ts:1577`）；旧位置已经迁移（`polaristerm/src/main/hue.ts:1477-1479`） | 本仓库不存放镜像。公司总体架构仓库的图集把这一条记为没有解决 |
-| 10 | 垫片 | `LD_PRELOAD` 不可用，环境一致性由 `hue-init` 保障（13 行） | 垫片是两个组成部分之一（9-14 行、118-187 行） | 文档写明垫片不参与（`polaristerm/docs/known-limitations.zh-CN.md:54`），仍然分发它（`polaristerm/deps/hue.json:17-25`）；`buildEnv` 在垫片文件存在时设置 `LD_PRELOAD`（`polaristerm/src/main/hue.ts:680-683`），经 `hue-init` 运行前删掉（同文件 756-757 行） | 垫片被编译、核对（`scripts/build.sh:185`、`271`）；运行任务的路径上没有加载它的步骤 |
+| 10 | 垫片 | `LD_PRELOAD` 不可用，环境一致性由 `hue-init` 保障（13 行） | 垫片是两个组成部分之一（9-14 行、121-190 行） | 文档写明垫片不参与（`polaristerm/docs/known-limitations.zh-CN.md:54`），仍然分发它（`polaristerm/deps/hue.json:17-25`）；`buildEnv` 在垫片文件存在时设置 `LD_PRELOAD`（`polaristerm/src/main/hue.ts:680-683`），经 `hue-init` 运行前删掉（同文件 756-757 行） | 垫片被编译、核对（`scripts/build.sh:185`、`271`）；运行任务的路径上没有加载它的步骤 |
 | 11 | 终端文档里的一处 | 没有涉及 | 没有涉及 | 终端的架构文档写，经 `hue-init` 运行时把垫片的变量都删掉（`polaristerm/docs/architecture.zh-CN.md:226`） | 只删掉五个（`polaristerm/src/main/hue.ts:756-761`）；`HUE_OV_VIEW`、`HUE_OV_LOWER`、`HUE_OV_UPPER` 留在环境里 |
-| 12 | 源文件注释里的一处 | 没有涉及 | 没有涉及 | 终端会话的 `HOME` 是真实主目录（`polaristerm/src/main/hue.ts:853`） | `runtime/hue_init.c:186` 的注释写「hueShellEnv 设 HOME=/root」，与终端的代码不符 |
-| 13 | 进入与返回的判断 | 没有涉及 | 先用 `PTRACE_GET_SYSCALL_INFO` 判断，没有报告进入时再用翻转表（64 行） | 没有涉及 | 调用的参数和返回值判断与手册不符；按代码阅读，实际靠翻转表（第 2.3 节；`runtime/hue_init.c:448-470`）。没有在设备上核实 |
+| 12 | 源文件注释里的一处 | 没有涉及 | 没有涉及 | 终端会话的 `HOME` 是真实主目录（`polaristerm/src/main/hue.ts:853`） | `runtime/hue_path.c:133` 的注释写「hueShellEnv 设 HOME=/root」，与终端的代码不符 |
+| 13 | 进入与返回的判断 | 没有涉及 | 先用 `PTRACE_GET_SYSCALL_INFO` 判断，没有报告进入时再用翻转表（64 行） | 没有涉及 | 调用的参数和返回值判断与手册不符；按代码阅读，实际靠翻转表（第 2.3 节；`runtime/hue_init.c:325-347`）。没有在设备上核实 |
 
 ## 7. 已知限制与风险
 
@@ -285,25 +291,25 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 | B. 规范第六节写到面板、Huefile、`hue run`、`hue verify` 和镜像注册，这些都不在本仓库 | 成立 | 第 6 节第 8 条；这些词在本仓库里只出现在 `docs/image-spec.zh-CN.md` 和 `docs/image-spec.md` |
 | C. 垫片被编译、核对、分发，但运行任务时不加载 | 成立 | 第 2.7 节、第 6 节第 10 条 |
 | D. 垫片的三处缺陷 | 成立 | `runtime/hue_shim.c:325` 把空指针当作 `stat` 的缓冲区（评审机器上 `gcc -fsyntax-only` 报 `-Wnonnull` 警告）；197-200 行的 `openat` 对相对路径调用真正的 `openat` 时没有传 `mode`；323 行的 `access` 不看 `mode` 参数。垫片不参与运行，这三处现在不影响任务 |
-| E. 路径转换只按字符串前缀判断 | 成立 | `..` 没有规范化、绝对符号链接、相对路径和目录描述符、`renameat` 只改旧路径、`symlinkat` 不改参数、`linkat` 和 `truncate` 没有处理、暂存区写不进去时放行：第 7.2 节第 1-5 条，第 4 节 |
-| E 的后半：`vfork` 或 `posix_spawn` 产生的子进程是否被自动跟踪 | 无法确认 | 跟踪选项里没有 `PTRACE_O_TRACEVFORK`（`runtime/hue_init.c:412-418`）；没有在设备上核实 |
-| F. 终端的文档写明 HUE 环境以应用自己的权限运行 | 成立 | `polaristerm/docs/security.zh-CN.md:108`；`hue-init` 没有改变身份或权限的代码（`runtime/hue_init.c` 全文） |
+| E. 路径转换只按字符串前缀判断 | 成立 | 除紧跟在根后面的 `..` 之外，`..` 没有规范化；绝对符号链接、相对路径和目录描述符、`renameat` 只改旧路径、`symlinkat` 不改参数、`linkat` 和 `truncate` 没有处理、暂存区写不进去时放行：第 7.2 节第 1-5 条，第 4 节 |
+| E 的后半：`vfork` 或 `posix_spawn` 产生的子进程是否被自动跟踪 | 无法确认 | 跟踪选项里没有 `PTRACE_O_TRACEVFORK`（`runtime/hue_init.c:289-295`）；没有在设备上核实 |
+| F. 终端的文档写明 HUE 环境以应用自己的权限运行 | 成立 | `polaristerm/docs/security.zh-CN.md:108`；`hue-init` 没有改变身份或权限的代码（`runtime/hue_init.c`、`runtime/hue_path.c` 全文） |
 
 ### 7.2 限制与风险
 
-1. **路径不规范化。** 转换只比较字符串前缀（`runtime/hue_init.c:155-245`）。以透传目录开头、中间带有 `..` 的路径不会被改写，内核按物理路径解析它。
-2. **符号链接。** 跟踪器只在系统调用入口改写参数，看不到内核解析符号链接的过程（`runtime/hue_init.c:357-384`）。镜像里指向绝对路径的符号链接，其目标按物理路径解析。在设备上的表现没有核实。
-3. **相对路径和目录描述符。** 不以 `/` 开头的路径一律不改写（`runtime/hue_init.c:253`）。相对路径按进程当前的工作目录解析，工作目录是 PolarisTerm 给出的物理目录（`polaristerm/src/main/hue.ts:787`、`907`、`1186`）。
+1. **路径只做部分规范化。** 匹配规则之前去掉 `.` 这一段、合并连续的斜杠、去掉紧跟在根后面的 `..`（`runtime/hue_path.c:65-95`、`102-106`）；其余的 `..` 保持原样，规则只比较字符串前缀（`runtime/hue_path.c:98-193`）。中间带有 `..` 的路径按剩下的部分匹配规则，例如 `/root/../etc/passwd` 翻译成 `$JOB_HOME/../etc/passwd`，内核按物理目录解析它。
+2. **符号链接。** 跟踪器只在系统调用入口改写参数，看不到内核解析符号链接的过程（`runtime/hue_init.c:234-261`）。镜像里指向绝对路径的符号链接，其目标按物理路径解析。在设备上的表现没有核实。
+3. **相对路径和目录描述符。** 不以 `/` 开头的路径一律不改写（`runtime/hue_init.c:151`）。相对路径按进程当前的工作目录解析，工作目录是 PolarisTerm 给出的物理目录（`polaristerm/src/main/hue.ts:787`、`907`、`1186`）。
 4. **没有处理的系统调用。** 第 4 节里「有编号但没有处理」和「没有处理」的各项，路径按原样交给内核。`renameat` 的新路径、`symlinkat` 的链接路径和目标也不改写。
-5. **暂存区写不进去时放行。** 暂存区在栈指针之下 64 KiB（`runtime/hue_init.c:136`）；这个地址不能写入时，系统调用按原路径执行（`runtime/hue_init.c:258-259`）。什么情况下会写不进去，没有核实。
-6. **`vfork`。** 没有设置 `PTRACE_O_TRACEVFORK`（`runtime/hue_init.c:412-418`）。用 `vfork` 或 `posix_spawn` 启动的子进程是否被跟踪，取决于 C 库发出的 `clone` 参数，没有核实。
-7. **表的大小。** 翻转表和 `getcwd` 的缓冲区表各记 64 个进程号（`runtime/hue_init.c:274`、`324`）；设置了 `PTRACE_O_TRACECLONE`，每个线程单独占一项（`runtime/hue_init.c:416`）。超过 64 项时，新进程号的每次停顿都按进入处理（`runtime/hue_init.c:283`），`getcwd` 不再反向翻译（`runtime/hue_init.c:325-329`）。
-8. **镜像的下层会被直接改动。** `$HOME_REAL/usr/local` 下的路径，上层没有而镜像里有时，改写的结果是镜像里的路径（`runtime/hue_init.c:169-171`），读写和删除都作用在所有任务共用的镜像文件上。复制到上层和删除标记只在垫片里实现（`runtime/hue_shim.c:111-148`），垫片不参与运行。PolarisTerm 的 `polaristerm/src/main/hue.ts` 里只有给工具加执行权限的 `chmod`（129、1380 行），没有去掉写权限的代码；其他环节没有核实（第 10 节第 8 条）。
+5. **暂存区写不进去时放行。** 暂存区在栈指针之下 64 KiB（`runtime/hue_init.c:121`）；这个地址不能写入时，系统调用按原路径执行（`runtime/hue_init.c:156-157`）。什么情况下会写不进去，没有核实。
+6. **`vfork`。** 没有设置 `PTRACE_O_TRACEVFORK`（`runtime/hue_init.c:289-295`）。用 `vfork` 或 `posix_spawn` 启动的子进程是否被跟踪，取决于 C 库发出的 `clone` 参数，没有核实。
+7. **表的大小。** 翻转表和 `getcwd` 的缓冲区表各记 64 个进程号（`runtime/hue_init.c:173`、`201`）；设置了 `PTRACE_O_TRACECLONE`，每个线程单独占一项（`runtime/hue_init.c:293`）。超过 64 项时，新进程号的每次停顿都按进入处理（`runtime/hue_init.c:181`），`getcwd` 不再反向翻译（`runtime/hue_init.c:202-212`）。
+8. **镜像的下层会被直接改动。** `$HOME_REAL/usr/local` 下的路径，上层没有而镜像里有时，改写的结果是镜像里的路径（`runtime/hue_path.c:122-124`），读写和删除都作用在所有任务共用的镜像文件上。复制到上层和删除标记只在垫片里实现（`runtime/hue_shim.c:111-148`），垫片不参与运行。PolarisTerm 的 `polaristerm/src/main/hue.ts` 里只有给工具加执行权限的 `chmod`（129、1380 行），没有去掉写权限的代码；其他环节没有核实（第 10 节第 8 条）。
 9. **进入与返回的判断。** 第 2.3 节：`PTRACE_GET_SYSCALL_INFO` 的调用方式与手册不符，推断实际靠翻转表工作，并且每次系统调用停顿都会在跟踪器自己的栈上越界写入。影响没有核实。
 10. **`hue-init` 缺失时没有翻译。** `.hue-bin/hue-init` 不存在时，任务直接用系统的 shell 运行，不做任何路径转换（`polaristerm/src/main/hue.ts:752-753`、`781-784`）。
-11. **路径过长。** 超过 4095 字节的路径先截断再翻译（`runtime/hue_init.c:117-131`、`251`）。
+11. **路径过长。** 路径参数在 `PATH_MAX` 个字节之内没有结尾的空字符，或者翻译结果放不进缓冲区时，不改写，系统调用按原路径执行，并向标准错误打印一行日志（`runtime/hue_init.c:95-96`、`144-149`；`runtime/hue_path.c:41-59`）。评审时的做法是截断后翻译，批次 1 已改掉。
 12. **只支持 AArch64。** 第 1 节。
-13. **持续集成不编译；宿主侧的测试只覆盖路径转换部分。** `.github/workflows/ci.yml:17-22` 只检查脚本语法、用法输出和扫描，不编译，也不运行测试；`scripts/scan_before_commit_test.py` 只测扫描脚本。`scripts/test_host.sh` 在本机用 gcc 编译并运行 `tests/test_hue_path.c`（读配置、正向翻译、反向翻译，58 个用例、155 个输入，2026-12-29 在一台 x86-64 Linux 机器上运行通过），再对 `runtime/hue_init.c` 做语法检查。它不覆盖 ptrace 跟踪、系统调用参数的改写和 `getcwd` 返回时的处理，这些部分仍然没有测试。
+13. **持续集成不编译；宿主侧的测试只覆盖路径转换部分。** `.github/workflows/ci.yml:17-22` 只检查脚本语法、用法输出和扫描，不编译，也不运行测试；`scripts/scan_before_commit_test.py` 只测扫描脚本。`scripts/test_host.sh` 在本机用 gcc 编译并运行 `tests/test_hue_path.c`（读配置、正向翻译、反向翻译，58 个用例、167 个输入，2026-12-29 在一台 x86-64 Linux 机器上运行通过），再对 `runtime/hue_init.c` 做语法检查。它不覆盖 ptrace 跟踪、系统调用参数的改写和 `getcwd` 返回时的处理，这些部分仍然没有测试。
 
 ### 7.3 程序会看到或改到镜像之外文件的情况
 
@@ -311,7 +317,7 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 
 - 路径在透传名单里的系统目录之下（第 3.1 节第 9 条）；
 - 路径在 `$HOME_REAL` 之下，但不在 `usr/local` 或 `.hue` 之下（第 3.1 节第 4 条）；
-- 路径里有 `..`，或经过符号链接（第 7.2 节第 1、2 条）；
+- 路径里有 `..`（紧跟在根后面的除外），或经过符号链接（第 7.2 节第 1、2 条）；
 - 路径是相对路径（第 7.2 节第 3 条）；
 - 系统调用不在改写范围内，或参数不止一个路径而只改了其中一个（第 4 节）；
 - 暂存区写不进去（第 7.2 节第 5 条）；
@@ -394,4 +400,4 @@ PolarisTerm 依赖下面这些，改动它们就要同时改 PolarisTerm 并重�
 10. 应用数据目录在设备上的实际路径；规范里的设备存储路径与它是否相同。
 11. 翻转表超过 64 项时的实际表现。
 12. 其他 ohpcd 仓库是否引用 HUE：第 1 节的说法来自本文的检索——在七个相关仓库（ohpcd-runner、ohpcd-platform、ohpcd-artifacts、ohpcd、ohpcd-ai、ohpcd-ci、ohpcd-kernel）的被跟踪文件里，用关键字 `hue`（不分大小写、按整词）以及 `hue_meta`、`hue-init`、`ohpcd-hue`、`HUE 镜像`、`HUE 容器` 检索，再逐条看命中的内容：色相、校验和等碰巧含有这几个字母的行不算引用。只有 ohpcd-platform 和 ohpcd-artifacts 有引用，内容见第 1 节；其余五个仓库没有。检索没有覆盖没有被跟踪的文件，也没有检索 PolarisTerm 以外的应用仓库。
-13. 本文的行号指评审时（提交 `5b07126`）的代码。之后路径转换部分已拆到 `runtime/hue_path.c` 和 `runtime/hue_path.h`（`load_config`、`translate_path`、`reverse_translate` 现在在那里），本文第 2.6 节、第 3 节和第 4 节里写成 `runtime/hue_init.c` 的依据还没有按新的文件和行号更新；修复方案的实施会再改变这些函数的行为，行号和真值表留到那之后一起更新。
+13. 本文的行号和第 3 节的真值表对应提交 `8ee8462`，也就是路径转换部分拆分、修复方案批次 1 实施之后的代码。修复方案批次 2 起的修复会再改动 `runtime/hue_init.c` 和 `runtime/hue_path.c`，实施时行号要随之重算。
