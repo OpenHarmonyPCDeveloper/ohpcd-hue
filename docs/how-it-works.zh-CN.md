@@ -21,7 +21,7 @@
 
 命令行是 `hue-init <命令> [参数…]`。不带命令时，它在标准错误上打印用法（`Usage: <程序名> <command> [args...]`），退出码为 1。
 
-1. 读环境变量（2.5 节），然后 `fork`。
+1. 读环境变量（2.5 节）。有一个值放不下时，向标准错误打印一行写明变量名，以退出码 1 结束，不启动被跟踪的程序。然后 `fork`。
 2. 子进程调用 `PTRACE_TRACEME` 让父进程跟踪自己。失败时打印 `hue-init: TRACEME` 和错误原因，以 126 退出。
 3. 子进程给自己发 `SIGSTOP` 停下来，再用 `execvp` 运行命令。失败时打印 `hue-init: execvp` 和错误原因，以 127 退出。
 4. 父进程等到子进程的第一次停顿，设置跟踪选项，用 `PTRACE_SYSCALL` 让子进程继续运行。
@@ -117,6 +117,8 @@
 | `HUE_JOB_TMP` | `/tmp/hue-job-tmp` | `/tmp` 对应的物理目录 |
 | `HUE_HOME_REAL` | `/storage/Users/currentUser` | 设备上真实的 HOME |
 | `HUE_TRACE_DEBUG` | 关闭 | 设成空串或 `0` 时也关闭，其他取值打开。打开后，每改写一个路径、每次 `getcwd` 的反向翻译，以及暂存区或寄存器写失败时，都向标准错误打印一行以 `[hue]` 开头的日志 |
+
+前四个变量的值有上限：`HUE_IMAGE_ROOT`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值最多 4095 个字节，`HUE_JOB_HOME` 的值最多 4084 个字节（它的后面还要接得下 `/.hue-upper`）。值放不下时，跟踪器向标准错误打印一行 `[hue] <变量名> is too long, not started`（每个放不下的变量一行，不论 `HUE_TRACE_DEBUG` 是否打开），以退出码 1 结束，不启动被跟踪的程序。
 
 ## 3. 垫片 `libhueshim.so`
 
