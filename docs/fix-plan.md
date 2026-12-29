@@ -1,0 +1,472 @@
+# Fix plan for the defects and limits of the HUE runtime
+
+[English](fix-plan.md) | [简体中文](fix-plan.zh-CN.md)
+
+This document is a fix plan for the defects and limits listed in section 7.2 of the [current-state architecture](architecture.md), for the problem with the `PTRACE_GET_SYSCALL_INFO` call described in its section 2.3, and for the current behaviours F-01 to F-12 listed in section 9 of the [test plan](testing.md). It is meant for development to carry out once the build machine has been chosen. It is a plan only: nothing was built, and nothing was run on a device.
+
+**Version and line numbers.** The commit is `f211261` of this repository. Every "line number" in this document is a line number of `runtime/hue_init.c` in that commit, written `H:line`; line numbers of `runtime/hue_shim.c` are written `S:line`. Development is moving `translate_path`, `reverse_translate` and the code that reads the configuration into `runtime/hue_path.c` and `runtime/hue_path.h`, and adding host-side unit tests in `tests/test_hue_path.c`. Once that split is merged, changes to these functions go into `runtime/hue_path.c`; this document says "`translate_path` in `hue_path.c`" to mean that, and the line numbers have to be matched again by development after the merge.
+
+**Nothing was verified on a device.** This computer has no build machine and no device, and `hue-init` cannot even be compiled here (the x86_64 headers have no `struct user_pt_regs`). To rely less on inference, three small programs were run on this computer (x86_64, Linux kernel 7.0, glibc) to reproduce the behaviour **on the kernel side** of: the return value and write range of `PTRACE_GET_SYSCALL_INFO`; whether children of `vfork` and `posix_spawn` are traced automatically; and which mapping the address 64 KiB below the stack pointer falls into. The ptrace interface and the kernel's decisions do not depend on the processor architecture, but the version and configuration of the device kernel were not verified. The sources of the three programs are in Appendix A.
+
+## 1. Conventions
+
+### 1.1 The five pending decisions
+
+The five matters in the table below wait for the owner or the chief architect. The fixes in this document fall into two parts: section 3 does **not depend** on them, section 4 **waits** for them.
+
+| ID | The matter | Where it is raised |
+|---|---|---|
+| D-1 | Which computer does the build and the signing | Test plan 7.1; requirements 8.3 |
+| D-2 | Whether downloading a cross toolchain is allowed | Test plan 7.2 |
+| D-3 | Whether HUE is to be a security boundary | Architecture 9.1 |
+| D-4 | Which side is authoritative when the specification and the code disagree | Architecture 9.2 |
+| D-5 | How the fixes are released (together in one minor version, or one by one) | Architecture 9.5; requirements 8.3 |
+
+Two further matters are not among the five but affect individual items: whether `libhueshim.so` is kept or removed (architecture 9.3, requirements 8.2), and how continuous integration is arranged (test plan, section 6).
+
+### 1.2 Classification and severity
+
+- **Classification** has three values. A **defect** is code that does not do what the documents or the design intent say. A **limit** is a boundary of the current approach that the documents state, or should state. **As designed** means the behaviour is what was intended.
+- **Severity** has three values. **High**: can make a job produce wrong results or corrupt data, or lets a program bypass path translation entirely. **Medium**: in particular situations the result differs from the documents or from what users expect. **Low**: occurs only in edge cases, or affects only logging and tests.
+- In the column "Reproducible on this machine", "fixture" means the procedure of section 3.1 of the test plan: `translate_path` or `reverse_translate` is taken out, compiled with gcc and run; "probe" refers to Appendix A.
+
+## 2. List of problems
+
+Merging the 13 items of section 7.2 of the architecture, the problem of its section 2.3, and F-01 to F-12 of section 9 of the test plan gives 22 items. Where several sources point at the same thing, they are merged into one row.
+
+| ID | Problem | Source | Classification | Severity | Effect | Basis | Reproducible on this machine |
+|---|---|---|---|---|---|---|---|
+| PB-01 | Both the argument and the success test of `PTRACE_GET_SYSCALL_INFO` disagree with the manual | Architecture 2.3, 7.2 item 9 | Defect | High | The success test never holds, so the code never treats the kernel's answer as an entry, and entry and return are in fact told apart by the toggle table. At every system call stop the kernel writes into a 16-byte object on the tracer's own stack and the 64 bytes after it; which variables are overwritten depends on the compiler's stack layout | `H:448-452`; probe A.1 | Kernel side: yes (probe A.1); `hue-init` itself: no |
+| PB-02 | Children created by `vfork` or `posix_spawn` are not traced | Architecture 7.2 item 6 | Defect | High | Path calls made by such children and their descendants are never rewritten and reach files on the device directly; a program that starts children with `vfork` or `posix_spawn` bypasses translation entirely inside those children | `H:412-418`; probe A.2 | Kernel side: yes (probe A.2); `hue-init` itself: no |
+| PB-03 | System calls with two paths rewrite only one path, or none (`renameat`, `renameat2`, `symlinkat`, `linkat`) | Architecture 7.2 item 4; testing F-07 | Defect | Medium | The new path of `mv /tmp/a /tmp/b` is the device's `/tmp/b`; the link of `ln -s` goes to the device's `/tmp/link` (whether it can be created depends on whether the device's `/tmp` is writable); `ln` (a hard link) is not rewritten | `H:368-369`, `361-375` | Effect of the system calls: no |
+| PB-04 | System calls with one path are not handled (`truncate`, `faccessat2`, `fchmodat`, `fchmodat2`, `fchownat`, `utimensat`, `mknodat`, `execveat`, `openat2`, `statfs`, and others) | Architecture 7.2 item 4 and section 4; testing F-08 | Defect | Medium | `chmod`, `touch`, `truncate` and `mknod` act on paths of the same name on the device; `fexecve` and the like are not translated | `H:361-375`, `79-92` | No |
+| PB-05 | The toggle table and the buffer table of `getcwd` hold 64 entries each | Architecture 7.2 item 7 | Defect | Medium | With more than 64 threads and processes alive at once, `getcwd` is no longer translated back from the 65th one on, and the program sees physical paths | `H:274`, `324-329` | No |
+| PB-06 | When the scratch area cannot be written, the call goes ahead with the original path; in a thread with a small stack the scratch area can also land on another mapping | Architecture 7.2 item 5 | Limit (letting the call through is documented behaviour); landing on another mapping is a defect | Medium | First case: the program reaches the file of the same name on the device. Second case: another thread or other data of the traced process is overwritten | `H:133-152`, `258-259`; probe A.3 | "Landing on another mapping": yes (probe A.3); `hue-init` itself: no |
+| PB-07 | `.` and `..` in paths are not normalised | Architecture 7.2 item 1; testing F-04 | Limit | Medium | A path containing `..` still contains `..` after translation, and the kernel resolves it against physical directories; a `..` that crosses a translation boundary lands in the wrong directory, or in a directory on the device | `H:155-245` | Yes (fixture: E-15, E-16) |
+| PB-08 | Symbolic links are resolved by the kernel against physical paths | Architecture 7.2 item 2 | Limit | Medium | A symbolic link in the image that points at an absolute path (for example `/usr/bin/x` pointing at `/etc/alternatives/x`) resolves to a path on the device, and the program does not find the file | `H:357-384` | No |
+| PB-09 | Relative paths and paths given with a directory descriptor are not rewritten | Architecture 7.2 item 3 | Limit (as designed) | Low | When the current directory is a physical directory, relative paths resolve against it. PolarisTerm puts the working directory of a job in the job's own directory; this is the intended behaviour | `H:253` | Yes (fixture: N-01) |
+| PB-10 | The lower layer of the image is modified directly by jobs | Architecture 7.2 item 8 | Defect | Medium | For a file under `~/usr/local` that the upper directory does not have but the image does, writes and deletions act on the image that all jobs share | `H:169-171` | Yes (fixture: the path choice of T-04) |
+| PB-11 | When `hue-init` is missing, a job runs without translation | Architecture 7.2 item 10 | Defect (on the PolarisTerm side) | Medium | The job appears to finish normally but in fact uses the device's shell and files. A terminal session reports an error in the same situation; the two are inconsistent | `polaristerm/src/main/hue.ts:752-753`, `781-784`, `836` | No: it is on the PolarisTerm side |
+| PB-12 | Paths that are too long are truncated without a report | Architecture 7.2 item 11; testing F-06 | Defect | Low | A path longer than 4095 bytes is truncated before it is translated, and the output can point at another path with a similar name | `H:117-131`, `238`, `251` | Yes (fixture: E-18) |
+| PB-13 | Only AArch64 is supported | Architecture 7.2 item 12 | Limit (as designed) | Low | Does not run on other architectures; the supported range has to be documented | `H:45`, `55`, `78-92` | Not applicable |
+| PB-14 | Continuous integration does not compile, and there are no tests of `hue-init`'s behaviour | Architecture 7.2 item 13 | Defect (process) | Medium | Changes to the program have no automatic check at all | `.github/workflows/ci.yml:17-22` | The pure functions: yes, the unit tests run on this machine once the split is done |
+| PB-15 | After `cd /`, `getcwd` returns an empty string | Testing F-01 | Defect | Medium | `pwd` prints an empty line; a program that builds a path from the result of `getcwd` gets a wrong path | `H:237-239`, `304-305` | Yes (fixture: G-05) |
+| PB-16 | The third rule of the reverse translation for `getcwd` has no matching forward rule; the two are not inverse | Testing F-02 | Defect | Low | Without `HUE_IMAGE_ROOT`, physical paths under the real home directory lose their prefix; with it, `$IMAGE/storage/Users/currentUser/…` turns into `/…` | `H:298-303` | Yes (fixture: G-03, G-08, G-10) |
+| PB-17 | Rules 2, 3 and 7 only compare prefixes and do not look at what follows | Testing F-03 | Defect | Low | A path whose first characters equal `$HOME_REAL` followed by other characters is treated as lying under `$HOME_REAL`; the same for `$IMAGE` | `H:162`, `164`, `175`, `200` | Yes (fixture: E-19, E-20, E-21) |
+| PB-18 | Without `HUE_IMAGE_ROOT`, `$HOME_REAL/.hue/…` is translated to a physical path at the top level of the file system | Testing F-05 | Defect | Low | Happens only when `hue-init` is run by hand, not through PolarisTerm | `H:175-178` | Yes (fixture: E-12) |
+| PB-19 | `SIGSTOP`, `SIGTSTP`, `SIGTTIN` and `SIGTTOU` are dropped | Testing F-09 | Limit | Low | Ctrl-Z has no effect in a terminal session; a program cannot be stopped with these signals | `H:477-479` | No |
+| PB-20 | `HUE_TRACE_DEBUG` set to an empty string or to `0` also turns logging on | Testing F-10 | Defect | Low | Contrary to expectation. PolarisTerm only ever sets it to `1`, so it is not affected today | `H:113` | Yes (fixture: D-03) |
+| PB-21 | The branch "the new path does not fit in the buffer" cannot be reached with the default values | Testing F-11 | As designed (testability) | Low | The branch has never been executed | `H:348` | No |
+| PB-22 | The `faccessat` of the shim passes a null pointer to `stat` | Testing F-12 | Defect (the shim takes no part in running jobs) | Low | Jobs are not affected: PolarisTerm does not load the shim when it runs jobs | `S:325` | Yes: gcc on this machine warns |
+
+## 3. Fixes that do not depend on the pending decisions
+
+None of the fixes in this section needs a conclusion on D-1 to D-5 as far as the design goes. Sections 3.1 to 3.6 and 3.13 touch only pure functions in `hue_path.c`, can be verified with gcc on this machine, and can be done as soon as the split is merged. Sections 3.7 to 3.12 touch the tracing part: they can be written and reviewed now, while compiling and running them wait for the build machine (D-1) or a cross toolchain (D-2).
+
+### 3.1 PB-15: `getcwd` returns an empty string after `cd /`
+
+- **Where.** `reverse_translate` in `hue_path.c` (`H:304-306`).
+- **What to change.** When nothing is left after removing the `$IMAGE` prefix, output `/`.
+- **Behaviour change.** After `cd /`, `pwd` changes from an empty line to `/`, and the return value of `getcwd` from 1 to 2. Other paths are unchanged.
+- **Verification.** Unit test: the expected result of G-05 changes from an empty string to `/`. On a device: the expected result of G-15 changes to printing `/`.
+- **Risk.** Very low: only the case where the physical directory is exactly `$IMAGE` is affected.
+- **Rollback.** Revert this change.
+
+### 3.2 PB-16: the third rule of the reverse translation has no matching forward rule
+
+- **Where.** `reverse_translate` in `hue_path.c` (`H:298-303`).
+- **What to change.** Delete the rule "starts with `$IMAGE/storage/Users/currentUser`: remove the prefix". No forward rule ever translates a path to a location under that directory; the rule is left over from an earlier layout (the comment at `H:167-168` mentions this middle layer). After the deletion such paths are handled by the rule of the reverse table that starts with `$IMAGE`, which gives `/storage/Users/currentUser/…`; without `HUE_IMAGE_ROOT` that rule does not apply and the path is unchanged, which agrees with forward rule 4, "other paths under `$HOME_REAL` are unchanged".
+- **Behaviour change.** `$IMAGE/storage/Users/currentUser/proj` changes from `/proj` to `/storage/Users/currentUser/proj`; without `HUE_IMAGE_ROOT`, `/storage/Users/currentUser/proj` changes from `/proj` to unchanged.
+- **Verification.** Unit tests: the expected results of G-03, G-08 and G-10 change as above. On a device: G-11 to G-14, G-19 and G-20 are not affected and serve as regression tests.
+- **Risk.** Very low. A difference is visible only when a program enters a directory through a physical path of the form `$IMAGE/storage/…`.
+- **Rollback.** Revert this change.
+
+### 3.3 PB-17: only prefixes are compared, boundaries are not checked
+
+- **Where.** `translate_path` in `hue_path.c`: `H:162` (`$HOME_REAL`), `164` (`/usr/local`), `175` (`/.hue`), `200` (`$IMAGE`).
+- **What to change.** At all four places require the character after the prefix to be the end of the string or `/`, in the same way as the test in rule 9 (`H:230`) and the tests in `reverse_translate` (`H:292`).
+- **Behaviour change.** `$HOME_REALX/a` changes from unchanged to `$IMAGE` followed by the path (it now takes rule 10); the same for `$IMAGEx/y`; `$HOME_REAL/usr/localx` changes from a path in the upper directory to unchanged (it now takes rule 4); the same for `$HOME_REAL/.huex`. Paths that start with `$HOME_REAL`, `$IMAGE`, `$HOME_REAL/usr/local` or `$HOME_REAL/.hue` followed by `/` are unchanged.
+- **Verification.** Unit tests: the expected results of E-19, E-20 and E-21 change as above; E-01 to E-04, T-07 and T-11 serve as regression tests.
+- **Risk.** Very low.
+- **Rollback.** Revert this change.
+
+### 3.4 PB-18: without an image, `.hue` is translated to the top level of the file system
+
+- **Where.** `translate_path` in `hue_path.c` (`H:162-178`).
+- **What to change.** When `HUE_IMAGE_ROOT` is empty, rule 2 does not check whether the lower layer (the image) has the path, rule 3 does not apply, and both fall through to rule 4 (unchanged). Rules 7, 8 and 10 are already handled this way (`H:198`, `237`).
+- **Behaviour change.** There is a change only without `HUE_IMAGE_ROOT`: `$HOME_REAL/.hue/img1/x` changes from `/img1/x` to unchanged; `$HOME_REAL/usr/local/x`, when the upper directory does not have it, still goes to the upper directory, but the physical `/usr/local/x` is no longer checked for existence. PolarisTerm always sets `HUE_IMAGE_ROOT` when it runs a job (architecture 5.3), so it is not affected.
+- **Verification.** Unit tests: the expected result of E-12 changes to return value 0 and an unchanged path; the expected result of E-13 changes to return value 1 and the path in the upper directory, and the fixture no longer needs to look at `/usr/local`.
+- **Risk.** Very low.
+- **Rollback.** Revert this change.
+
+### 3.5 PB-12: paths that are too long are truncated
+
+- **Where.** `translate_path` in `hue_path.c` (output buffer of `PATH_MAX`); `read_string` in `runtime/hue_init.c` (`H:117-131`).
+- **What to change.** Three things. (1) `translate_path` uses the return value of `snprintf` to tell whether the output was truncated; when it was, it returns 0 and outputs the original path. (2) `rewrite_path_arg` (`H:248-271`) already leaves the argument alone when the translation equals the original, so it needs no change. (3) When `read_string` does not find the terminating null character within `PATH_MAX`, it returns a special value, and `rewrite_path_arg` then does not rewrite. In both cases one line is printed on standard error saying that the path was too long and was not rewritten.
+- **Behaviour change.** A path longer than 4095 bytes changes from "truncated, then translated" to "not rewritten", and the kernel sees the original path. The old behaviour could open a file with a similar name; the new behaviour usually gives `ENOENT`.
+- **Verification.** Unit test: the expected result of E-18 changes to return value 0 and an unchanged path. On a device: a new case in which a helper program issues `openat` with paths of 4096 and 5000 bytes; no rewrite is expected, and one line is expected on standard error.
+- **Risk.** Low. Paths longer than 4095 bytes are rare.
+- **Rollback.** Revert this change.
+
+### 3.6 PB-20: the value of `HUE_TRACE_DEBUG`
+
+- **Where.** `load_config` in `hue_path.c` (`H:113`).
+- **What to change.** Logging is off when the variable is not set, set to an empty string or set to `0`; it is on for other values.
+- **Behaviour change.** `HUE_TRACE_DEBUG=` and `HUE_TRACE_DEBUG=0` change from turning logging on to turning it off. PolarisTerm sets the variable to `1` and is not affected.
+- **Verification.** Unit test: the expected result of D-03 changes to off.
+- **Risk.** Very low.
+- **Rollback.** Revert this change.
+
+### 3.7 PB-01: the arguments and the success test of `PTRACE_GET_SYSCALL_INFO`
+
+- **Where.** The trace loop of `runtime/hue_init.c` (`H:446-471`) and the definition of the structure (`H:64-76`).
+- **What to change.**
+  1. Pass the address of the structure as `data` and its size as `addr`: `ptrace(PTRACE_GET_SYSCALL_INFO, pid, (void *)sizeof(info), &info)`. The current code passes the address of `iov` as `data` (`H:450-451`); `iov` is 16 bytes, and the kernel writes as many bytes as `addr` says.
+  2. Test success with a return value greater than 0. The manual says that on success the return value is the number of bytes the kernel can write, which is never 0; the current test is "equals 0" (`H:451-452`), so it never holds.
+  3. Handle three cases according to `op`: `PTRACE_SYSCALL_INFO_ENTRY` (entry) calls `handle_syscall_entry`; `PTRACE_SYSCALL_INFO_EXIT` (return) takes the remembered `getcwd` buffer and calls `handle_getcwd_exit`; other values are ignored.
+  4. Use the toggle table (`H:273-287`) only when the return value is less than 0 (the kernel does not support the request; versions before 5.3 return `EIO`). The code of the toggle table stays as the fallback for that case.
+  5. The structure defined at `H:64-76` has the same layout as the first 80 bytes of `struct ptrace_syscall_info` in the kernel headers and can stay; if the SDK headers have the kernel's definition, prefer that one.
+- **Behaviour change.** Nothing visible to the traced program: entry stops still rewrite paths, and return stops still handle only `getcwd`. The changes are in the tracer itself: (1) it no longer writes past the end of an object on its own stack at every system call stop; (2) when the kernel supports the call, the toggle table no longer takes part, so once it is full (more than 64 entries before 3.9) a return stop is no longer handled again as if it were an entry; (3) with `HUE_TRACE_DEBUG` on, the return value of the call is printed at the first system call stop, so one line tells whether the device kernel supports the call.
+- **Verification.** On this machine, probe A.1 has already checked two things: called the current way, the return value is 80 (entry) or 33 (return) and never 0, and the 64 bytes after `iov` are overwritten; called the way the manual describes, `op` is 1 (entry) or 2 (return). `hue-init` itself can be verified only on a device: S-01, Y-01 and G-11 serve as regression tests; new cases check the printed return value with logging on, and that entry and return are still told apart correctly with more than 64 threads (verified together with 3.9).
+- **Risk.** Low. The change is confined to a dozen lines of the trace loop. The only new assumption is that the device kernel is 5.3 or newer; if it is not, the toggle table is used and the behaviour is the same as today (apart from no longer writing past the object).
+- **Rollback.** Revert this change.
+
+### 3.8 PB-02: children created by `vfork` and `posix_spawn`
+
+- **Where.** The `PTRACE_SETOPTIONS` call of `runtime/hue_init.c` (`H:412-418`).
+- **What to change.** Add `PTRACE_O_TRACEVFORK` to the trace options. Nothing else changes: the event stop of `vfork` is an ordinary `SIGTRAP` stop and is already dropped (`H:472-476`); the new child appears with a `SIGSTOP` stop, which is already dropped too (`H:477-479`).
+- **Basis.** The manual says that a new child of `vfork` is traced automatically only when `PTRACE_O_TRACEVFORK` is set. Probe A.2 checked this on this computer: without the option the tracer sees nothing of the children created by `vfork()` and `posix_spawn()` (no events and no system call stops); with it the children are traced, the child of `posix_spawn` has 65 system call stops, and the program ends normally.
+- **Behaviour change.** Children created by `fork` and `clone` are unchanged. Children created by `vfork` and `posix_spawn` change from "not traced" to "traced": their path calls are rewritten, and they have a few more stops when they start. Inside such children, a program that uses `posix_spawn` finds files in the image for the first time.
+- **Verification.** On a device: the expected result of C-07 changes from "not verified" to "the child is traced and the path of `newfstatat` is rewritten"; a new case in which a helper program runs the image's `ls /bin` through `posix_spawn` and lists the contents of the image. C-01 to C-05 serve as regression tests for `fork` and `clone`.
+- **Risk.** Low. One more kind of traced process, taking the same path as a child of `fork`. How the C library of the target platform implements `vfork` and `posix_spawn` was not verified; as long as the implementation uses `clone` with `CLONE_VFORK`, the option takes effect, and C-07 confirms it on the device.
+- **Rollback.** Revert this change.
+
+### 3.9 PB-05: the limit of 64 entries in the two tables
+
+- **Where.** The toggle table (`H:273-287`) and the buffer table of `getcwd` (`H:323-335`) in `runtime/hue_init.c`.
+- **What to change.** Merge the two tables into one table indexed by process ID; each entry records the process ID, the buffer address of `getcwd` and the toggle state. When the table is full it doubles in size, so there is no fixed limit any more. When a process exits (the two branches at `H:430-439`) its entry is removed; today only the toggle table is cleaned (`H:432`, `437`), the table of `getcwd` is not. The table does not depend on ptrace; putting it in a compilation unit of its own (for example `runtime/hue_pidtab.c` with a header) and adding it to the `scripts/build.sh` command that compiles `hue-init` makes unit tests possible on this machine.
+- **Behaviour change.** No change with 64 threads or processes or fewer. Beyond that: `getcwd` is translated back again; as long as 3.7 is not merged, a return stop is no longer handled again as if it were an entry. The memory of the tracer grows with the number of traced processes.
+- **Verification.** Unit tests (on this machine): insert, look up and remove 1 to 1000 process IDs; lookups give the same results before and after the table grows; after removal the same process ID can be inserted again. On a device: the expected result of C-06 changes to "`getcwd` of every process is translated back".
+- **Risk.** Low. The table is used only inside the tracer.
+- **Rollback.** Revert this change.
+
+### 3.10 PB-03, PB-04: completing the system calls that take a path
+
+- **Where.** `handle_syscall_entry` (`H:356-384`), `rewrite_path_arg` (`H:247-271`) and `write_scratch` (`H:133-152`) in `runtime/hue_init.c`; the definitions of the system call numbers (`H:78-92`).
+- **What to change.**
+  1. Replace the `switch`, in which one system call corresponds to one path argument, with a table that lists, for each system call, the indexes of the arguments to rewrite. The first group in the table below goes into this change; the second group is listed for development to include or leave out, depending on the workload.
+  2. Give `rewrite_path_arg` and `write_scratch` a "slot" argument: when one system call has two paths rewritten, the two paths are written to different places in the scratch area. Today `write_scratch` always starts writing at the same address (`H:136`), so two rewrites overwrite each other and the kernel sees two identical paths. The size of a slot is `PATH_MAX` rounded up to a multiple of 8 bytes.
+  3. The rule that only paths starting with `/` are rewritten stays as it is (`H:253`). It also takes care of cases such as `execveat` and `linkat` where an empty string means "operate on the descriptor itself".
+
+| Group | System call (AArch64 number) | Arguments rewritten |
+|---|---|---|
+| 1 | `renameat` (38), `renameat2` (276) | 2nd (old path) and 4th (new path) |
+| 1 | `symlinkat` (36) | 1st (the link target, only when it is absolute) and 3rd (the path of the link itself) |
+| 1 | `linkat` (37) | 2nd and 4th |
+| 1 | `truncate` (45) | 1st |
+| 1 | `faccessat2` (439), `fchmodat` (53), `fchmodat2` (452), `fchownat` (54), `utimensat` (88), `mknodat` (33), `execveat` (281), `openat2` (437) | 2nd |
+| 2 | `statfs` (43) | 1st |
+| 2 | `setxattr` (5), `lsetxattr` (6), `getxattr` (8), `lgetxattr` (9), `removexattr` (14), `lremovexattr` (15) | 1st |
+| 2 | `inotify_add_watch` (27), `name_to_handle_at` (264) | 2nd |
+| 2 | `fanotify_mark` (263) | 3rd |
+
+  The numbers are taken from the Linux kernel header `asm-generic/unistd.h` on the review machine; AArch64 uses these numbers. System calls that need privileges (`mount`, `umount2`, `pivot_root`, `chroot` and others) and `open_tree`, `move_mount`, `fsopen`, `fsmount`, `fspick`, `mount_setattr`, `statmount` and `listmount` are left out: the first group fails anyway in a process without privileges, and the second is rarely used by ordinary programs. They go into the list of "system calls not handled" in the document on how the runtime works.
+- **Behaviour change.** Every row of the table below is a visible change: the middle column is the result today, the right column is the result after the change. `$IMAGE`, `$JOB_HOME` and `$JOB_TMP` have the meaning given in section 3.1 of the architecture.
+
+| What the program does | Today | After the change |
+|---|---|---|
+| `mv /tmp/a /tmp/b` | The old path is `$JOB_TMP/a`, the new path is the device's `/tmp/b`; where the file ends up depends on whether the device's `/tmp` is writable | Both paths are rewritten, and the file becomes `$JOB_TMP/b` |
+| `ln -s /bin/sh /tmp/link` | No argument is rewritten; the link's location is the device's `/tmp/link` (whether it can be created was not verified), and it points at `/bin/sh` | The link is created at `$JOB_TMP/link` and points at `$IMAGE/bin/sh` |
+| `ln /tmp/a /tmp/b` | No argument is rewritten | Both paths are rewritten |
+| `chmod 600 /tmp/f`, `touch /tmp/f`, `truncate -s 0 /tmp/f` | Act on the device's `/tmp/f` | Act on `$JOB_TMP/f` |
+| `readlink /tmp/link` | The link does not exist (it was created elsewhere) | Returns the physical path stored in the link, for example `$IMAGE/bin/sh`, not the `/bin/sh` the program wrote |
+
+  The last row is a new inconsistency: the return value of `readlink` is a physical path. Turning it back into the program's own spelling would mean rewriting the buffer at the return stop, the way `getcwd` is handled; this document lists that as an optional later improvement, not for this round.
+- **Verification.** On a device: the expected results of Y-03 (`renameat`), Y-04 (`symlinkat`), Y-06 (`fchmodat` and others) and Y-07 (`truncate`) change as in the table above; Y-05 and Y-08 serve as regression tests for the system calls already handled. New cases, one per system call, in which a helper program issues the call and the files seen from outside are checked: `linkat`, `renameat2`, `faccessat2`, `fchmodat2`, `fchownat`, `utimensat`, `mknodat`, `execveat`, `openat2`; plus one case where one call has two paths rewritten, checking that the two arguments point at different strings (verified together with the scratch area of 3.11).
+- **Risk.** Medium. The change is larger than the preceding ones, and the position of the arguments of every system call has to be checked against the manual. AArch64 has no old versions without the `at` suffix (such as `unlink`, `mkdir`, `chmod`, `stat`); this was checked against the kernel headers, and `truncate` (45) and `statfs` (43) are the exceptions that keep their old names. Which system call a C library function such as `rename` or `chmod` actually issues was not verified on the target platform, so both versions of one operation (`renameat` and `renameat2`, `fchmodat` and `fchmodat2`) are listed.
+- **Rollback.** The table is organised by system call number: if a problem turns up, one system call can be removed from the table without affecting the others.
+
+### 3.11 PB-06: where the scratch area lies and what happens when it cannot be written
+
+- **Current state.** The scratch area lies 64 KiB below the stack pointer of the traced thread (`H:136`). Probe A.3 showed on this computer that for a thread with a 32 KiB stack the thread's own stack mapping is 36 KiB; the address 64 KiB below the stack pointer is not in that mapping but in another readable and writable anonymous mapping next to it, and writing there **succeeds**. In other words, "cannot be written" is only one of two outcomes; the other is that other memory is written and nothing is reported.
+- **Where.** `write_scratch` (`H:133-152`) and `rewrite_path_arg` (`H:258-259`) in `runtime/hue_init.c`.
+- **What to change (first stage).**
+  1. Before writing the scratch area, make sure the whole range to be written lies in the thread's own stack: find the segment that contains the stack pointer in `/proc/<pid>/maps` and remember its lower bound (read once per thread and cached). Whether `/proc` can be read on the device was not verified.
+  2. Choose the location according to the room available: when there is 64 KiB or more below the stack pointer, use the current place; otherwise back off by less, down to "the length of the new path plus 256 bytes"; when even that does not fit, do not rewrite.
+  3. When not rewriting, print one line on standard error unconditionally (once per process, with the count reported at the end) in addition to the existing debug log, saying that the system call was executed with the original path.
+  4. When `/proc` cannot be read, keep the current behaviour and print the line once.
+- **Behaviour change.** The main thread and threads with large stacks are unchanged. Threads with small stacks change from "may corrupt other memory" to "not rewritten, and reported". When the area cannot be written: changes from "a log line only in debug mode" to "always reported". The files the program reaches in the last two cases are the same as today (the original path).
+- **What to change (second stage; needs the chief architect's confirmation, see 7.1).** Stop using the thread's stack. At the first stop of every process the tracer makes the process call `mmap` itself once to allocate a dedicated scratch area: save the registers, set the system call number and the arguments to those of `mmap`, let the process continue, read the address at the return stop, and restore the registers. The scratch area then no longer depends on the size of the thread's stack and cannot land on another mapping.
+- **Verification.** On a device: the expected results of W-01 and W-02 change as in item 3 (debug mode is no longer needed); W-03 serves as a regression test. A new case in which a helper program creates a thread with a 32 KiB stack and calls `newfstatat` with `/bin/sh` in it; no rewrite is expected, one line is expected on standard error, and the program's other data is expected to be intact.
+- **Risk.** First stage: low; it reads `/proc` once more, once per thread. Second stage: medium, see 7.1.
+- **Rollback.** First stage: revert the change. Second stage: after reverting it, the first stage's behaviour applies again.
+
+### 3.12 PB-14: compile checks and unit tests
+
+- **Already arranged.** The task that splits out `hue_path.c` brings `tests/test_hue_path.c`; the unit tests of 3.1 to 3.6 go there.
+- **Unit tests added by this plan.** The process table of 3.9; the "choice of location" of 3.11 can be split into a pure function (inputs: the lower bound of the stack, the stack pointer and the path length; output: an address or "does not fit") and tested on its own; the table of 3.10 that says which arguments a system call number has can be tested through a pure function as well; the decision described in PB-21, whether the new path fits in the buffer (`H:348`), is likewise split into a pure function and tested with several lengths.
+- **Still waiting.** The compile check of `runtime/hue_init.c` waits for a cross toolchain (D-2) or the build machine (D-1); running the unit tests in continuous integration waits for the arrangement of continuous integration (test plan, section 6).
+
+### 3.13 PB-07, first step: normalisation that does not change meaning
+
+- **Where.** The start of `translate_path` in `hue_path.c`, before the rules are matched.
+- **What to change.** Do only three things that cannot change which file a path refers to: remove the component `.` (`/./root` becomes `/root`); merge consecutive slashes into one (`//bin/sh` becomes `/bin/sh`); remove a `..` that directly follows the root (`/../root` becomes `/root`). All other occurrences of `..` stay as they are and are left to 4.1.
+- **Behaviour change.** `/./root/.x` changes from `$IMAGE/./root/.x` to `$JOB_HOME/.x`; the output for `//bin/sh` no longer contains consecutive slashes. Paths with other `..` components (the other inputs of E-15 and E-16) are unchanged.
+- **Verification.** Unit tests: in E-16 the expected result for `/./root/.x` changes to `$JOB_HOME/.x`; the two expected results of E-17 change to `$IMAGE/bin/sh`. The other cases serve as regression tests.
+- **Risk.** Very low. On Linux these three rewrites do not change the file a path refers to.
+- **Rollback.** Revert this change.
+
+## 4. Fixes that wait for a decision
+
+### 4.1 Waiting for D-3 (whether HUE is a security boundary)
+
+| ID | What has to be done | Notes |
+|---|---|---|
+| PB-07 | Complete handling of `..` in paths | 3.13 does first the part that does not change meaning. The remaining `..` components have to be resolved directory by directory, and each component has to be confirmed with `lstat` not to be a symbolic link before it can be collapsed; in an image where `bin` is a symbolic link, collapsing `/bin/../lib` literally turns the image's `usr/lib` into the device's `/lib`, which is worse than today. Resolving component by component takes about as much work as the next row |
+| PB-08 | Resolving symbolic links | The tracer does not see the kernel resolving symbolic links. As a security boundary, the tracer has to resolve every path component by component itself and hand the resolved physical path to the kernel. Without being a security boundary, the symptoms can only be eased; see 7.2 |
+| PB-09 | Relative paths and directory descriptors | The tracer has to read the current directory of the thread first and then join the relative path to it before translating. Without being a security boundary this is not done; it goes into the known limits |
+| PB-06, PB-12 | Making the system call fail when the scratch area does not fit or the path is too long | As a security boundary, "go ahead with the original path" is no longer acceptable: the system call number is set to -1 so that the kernel skips the call, and at the return stop the return value is changed to `ENOENT` or `EACCES` |
+
+Once these four are done, the files a program sees change in two ways: a path containing `..` or passing through a symbolic link lands in the image or the job's directories instead of on the device, and a system call that cannot be translated returns a failure instead of being executed with the original path.
+
+### 4.2 Waiting for D-4 (which side is authoritative)
+
+- **PB-10: the lower layer of the image is modified directly.** There are two steps. The first step does not depend on D-4 and only needs PolarisTerm's cooperation: when an image is deployed, remove write permission from the image directory as section 8 of the image specification already requires; writes to files in the lower layer then fail with `EACCES` instead of silently changing the shared image (see 7.5, item 2). The second step depends on D-4: if the overlay of section 4.1 of the specification is to be implemented, the tracer has to copy a lower-layer file to the upper directory when `openat` opens it for writing, and then rewrite to the path in the upper directory; deleting a lower-layer file writes a whiteout marker; in effect the overlay logic of the shim (`runtime/hue_shim.c`, lines 111-148 and 214-228) moves into the tracer. If the code is made authoritative, the overlay in the specification is marked as planned and only the first step is done.
+- **Documents.** How the translation table of section 4 of the image specification and section 4.1 of it are to be changed waits for D-4.
+
+### 4.3 Waiting for the decision on `libhueshim.so`
+
+- **PB-22: `faccessat` of the shim.** If the shim is kept, change `stat(p, 0)` to pass a real buffer and use the `mode` argument; if the shim is removed, nothing needs to change. The change can be compile-checked on this machine with gcc.
+
+### 4.4 Waiting for D-1 and D-2 (build machine and toolchain)
+
+- For the fixes in section 3 that touch the tracing part (3.7 to 3.11), writing and reviewing need no decision; compile checks and verification on a device do.
+
+### 4.5 Waiting for D-5 (how to release)
+
+- The fixes in section 3 all change the files a program sees or the behaviour of the tracer. They are released together as the next version of the runtime (0.2.0 is suggested), with one signing and one update of `deps/hue.json`.
+
+## 5. Order of implementation and suggested batches
+
+| Batch | Content | Prerequisite | Verification conditions | Version it can go into |
+|---|---|---|---|---|
+| 0 | Split out `hue_path.c` and add host-side unit tests (in progress) | None | gcc on this machine | Next version |
+| 1 | 3.1 to 3.6 and 3.13: seven fixes to pure functions, one commit per fix, with the unit tests changed at the same time | Batch 0 merged | gcc on this machine; all unit tests pass | Next version |
+| 2 | 3.7, 3.8, 3.9: `PTRACE_GET_SYSCALL_INFO`, `TRACEVFORK`, the process table | Batch 0 merged; writing needs no decision | A compile check for AArch64 (cross toolchain or build machine); on a device S-01, C-06, C-07, G-11 and the new cases; a signed `hue-init` | Next version |
+| 3 | 3.10 and the first stage of 3.11: completing the system calls; the location check and the report for the scratch area | Batch 2 passed on a device | On a device Y-03, Y-04, Y-06, Y-07, W-01 to W-03 and the new cases; the helper programs have to be signed with the user certificate | Next version, or the patch version right after it |
+| 4 | Second stage of 3.11: allocating the scratch area with `mmap` | Confirmation by the chief architect (7.1); batch 3 passed on a device | Device; signing | The version after next |
+| 5 | 4.1: `..`, symbolic links, relative paths, failing instead of going ahead | D-3 decided as "is a security boundary" | Device; many new cases; a feasibility assessment first | To be scheduled separately |
+| 6 | Second step of 4.2: moving the overlay into the tracer | D-4 | Device; joint testing with PolarisTerm | To be scheduled separately |
+| 7 | 4.3: the shim | The decision on keeping or removing the shim | gcc on this machine | Depends on the decision |
+
+Verification on a device, for every batch, needs: a HarmonyOS computer; a `hue-init` compiled and signed on the build machine; a test image laid out according to the image specification; and helper programs that issue given system calls (signed with the user certificate). These conditions are the same as those of sections 7.1 and 7.3 of the test plan.
+
+## 6. Effect on the documents
+
+As the contributing guide requires, the documents are updated in the same merge request that changes the behaviour. The table below lists what has to change once each fix lands. Some of the changes to the image specification wait for D-4; the table says so.
+
+| Fix | `docs/how-it-works` | `docs/image-spec` | Others |
+|---|---|---|---|
+| 3.1, 3.2 (`getcwd`) | Reverse translation table of 2.4: delete the row "starts with `$IMAGE/storage/Users/currentUser`"; state that an empty remainder after removing `$IMAGE` gives `/` | No change | G-03, G-05, G-08, G-10 and G-15 in section 3.6 of the test plan |
+| 3.3, 3.4 (prefix boundaries, no image) | Rules table of 2.4: the condition column says "followed by the end or `/`"; `HUE_IMAGE_ROOT` in 2.5: rules 2 and 3 do not apply either when it is empty | No change | E-12, E-13 and E-19 to E-21 in the test plan |
+| 3.13 (first step of normalisation) | Before the rules table of 2.4: state that `.` components, consecutive slashes and a `..` directly after the root are removed before the rules are matched, and that other `..` components stay as they are | No change | E-16 and E-17 in the test plan |
+| 3.5 (paths too long) | 2.3: state that paths longer than 4095 bytes are not rewritten and that one line is printed | No change | E-18 in the test plan |
+| 3.6 (logging switch) | `HUE_TRACE_DEBUG` in 2.5: state that an empty string and `0` mean off | No change | D-03 in the test plan |
+| 3.7 (entry and return) | First point of 2.3: becomes "`PTRACE_GET_SYSCALL_INFO` decides first; the toggle table is used only when the kernel does not support it" | No change | Architecture 2.3, item 13 of section 6, item 9 of 7.2; S-01 and C-06 in the test plan |
+| 3.8 (`vfork`) | Table of trace options in 2.1: add `PTRACE_O_TRACEVFORK` | No change | Architecture 2.1, item E of 7.1, item 6 of 7.2; C-07 in the test plan |
+| 3.9 (table limit) | 2.3: remove "at most 64 entries" | No change | Architecture 7.2 item 7; C-06 in the test plan |
+| 3.10 (system calls) | Table in 2.2: add the newly handled system calls with the arguments each one has rewritten; `renameat` gets two paths; `symlinkat` gets two arguments; delete "`linkat` and `truncate` have no rewrite"; add a paragraph listing the system calls that are deliberately not handled; state that `readlink` returns a physical path | Translation table of section 4: not involved; when it is rewritten under D-4, either write limits such as "`renameat` rewrites only the old path" into the specification or leave them out | Architecture section 4 and 7.2 item 4; Y-03, Y-04, Y-06 and Y-07 in the test plan |
+| 3.11 (scratch area) | Third point of 2.3: state how the location of the scratch area is chosen and that the call is not rewritten but reported when it does not fit; once the second stage is merged, change it to allocation with `mmap` | No change | Architecture 2.5 and 7.2 item 5; W-01 and W-02 in the test plan |
+| 4.1 (security boundary) | 2.3: add the description of path normalisation and symbolic links; before the rules table of 2.4, say at which step normalisation happens | Platform constraints in section 1 and section 4: rewritten according to D-3 and D-4 | The statement of boundaries in the README (requirement REQ-24) |
+| 4.2 (overlay) | 2.3: state what happens when a file in the lower layer is written | Overlay in 4.1 and tamper protection in section 8: rewritten under D-4 or marked as planned | Architecture item 7 of section 6 and item 8 of 7.2 |
+| 4.3 (shim) | The description of `faccessat` in 3.5 | No change | Section 4 of the test plan |
+| PB-11 (`hue-init` missing) | No change | No change | The documents of PolarisTerm; architecture 5.1 (after the decision) |
+| PB-09, PB-13, PB-19 (limits kept) | No change; the limits are already stated | No change | The README states the supported range and the boundaries (requirements REQ-04, REQ-24) |
+
+## 7. New matters for the owner or the chief architect to decide
+
+### 7.1 Whether `hue-init` may make a traced process call `mmap` (second stage of PB-06)
+
+- **Background.** 3.11 explains the problem with the scratch area. The first stage guarantees that no other memory is corrupted, but threads with small stacks fall back to "not rewritten, executed with the original path". The only way to remove the problem completely is to give the scratch area memory of its own; `hue-init` has no way to allocate memory in the traced process directly and can only save the registers, turn the call into `mmap`, and restore them afterwards. This is a common technique for debuggers and uses the same ptrace features as today, but it is a new mechanism for this repository and has not been tried on a device.
+- **Options.** (1) Agree; carry it out as batch 4 and verify it on a device first. (2) Do not agree; stop at the first stage and write "not rewritten in threads with small stacks" into the known limits.
+- **Recommendation.** (1), after batch 3: first count on a device how often the first stage reports the situation, then decide whether it is worth doing.
+- **Effect of leaving it undecided.** Path calls in threads with small stacks keep running with the original path, and nothing says how common the situation is.
+
+### 7.2 How to handle absolute symbolic links in images (PB-08)
+
+- **Background.** The tracer rewrites arguments at the entry of the system call; the kernel does not pass it again when it resolves a symbolic link. Images of common Linux distributions contain many symbolic links that point at absolute paths (for example commands under `/usr/bin` pointing at files under `/etc/alternatives`); in HUE these links resolve to paths on the device. This is a boundary of the current approach, not an oversight in one place (architecture 7.3).
+- **Options.** (1) The image specification requires symbolic links to be relative, and PolarisTerm rewrites absolute links into relative ones when it imports an image; `hue-init` does not change. This needs PolarisTerm's cooperation, and the details of how links are kept at import time have to be confirmed first. (2) As part of being a security boundary, the tracer resolves paths component by component (4.1). (3) Accept the current state and write it into the known limits.
+- **Recommendation.** First write it into the documents truthfully as in (3); once D-3 is decided as "not a security boundary", evaluate (1). Rewriting links at import time only affects the links in the image; links created while a job runs are handled by 3.10.
+- **Effect of leaving it undecided.** Some commands in images of this kind cannot be used in HUE, and users do not know why.
+
+### 7.3 What should happen to a job when `hue-init` is missing (PB-11)
+
+- **Background.** When `.hue-bin/hue-init` does not exist, PolarisTerm reports an error for a terminal session but runs a job directly with the system's shell, without any path translation (architecture 5.1). The exit code of the job looks normal, but the job ran on the device's file system.
+- **Options.** (1) The job reports an error too, consistent with terminal sessions: the job ends with a clear error, and the log states the reason. (2) Keep the fallback, but mark "this job did not go through translation" in the job record and the log. (3) Keep the current behaviour.
+- **Recommendation.** (1). This is a change of behaviour for the owner to decide, and for the coordinator to pass on to PolarisTerm (see 7.5).
+- **Effect of leaving it undecided.** When the result of a job cannot be trusted, nothing says so.
+
+### 7.4 Whether `SIGSTOP` and `SIGTSTP` should be able to stop a program (PB-19)
+
+- **Background.** The tracer drops these four signals (`H:477-479`) because a newly traced process appears with a `SIGSTOP` stop, and tracing that started with `PTRACE_TRACEME` cannot tell "the `SIGSTOP` of a new process" from "a `SIGSTOP` the program received". Supporting job control means starting the tracing with `PTRACE_SEIZE` instead and observing group stops with `PTRACE_LISTEN`; the change is in the core of the trace loop.
+- **Options.** (1) Do not support it; write it into the known limits. (2) Support it, as a separate change after batch 3.
+- **Recommendation.** For the project manager to decide according to what terminal sessions actually need; until then, treat it as (1).
+- **Effect of leaving it undecided.** Ctrl-Z has no effect in a terminal session; nothing else is affected.
+
+### 7.5 Matters for the coordinator to pass on to PolarisTerm
+
+1. **Handling a missing `hue-init`** (after the decision in 7.3): change the behaviour of jobs as decided, so that it is consistent with terminal sessions.
+2. **Removing write permission from the image directory when an image is deployed** (first step of PB-10): section 8 of the image specification already requires this; add it to the steps by which PolarisTerm imports or deploys an image. Until the overlay is implemented, writes by jobs to files in the lower layer then fail instead of changing the shared image.
+3. **Absolute symbolic links** (after the decision in 7.2): if it is decided to rewrite links at import time, PolarisTerm implements it.
+4. **Updating the record of what is taken**: once the next version of the runtime is signed, PolarisTerm updates the version and the SHA-256 in `deps/hue.json` and keeps the artifacts of the previous version so that a rollback is possible (D-5).
+
+## 8. What was not verified
+
+- The whole behaviour of `hue-init` on the device: what this document says about it comes from reading the code and from the probes on this machine, and the probes reproduce only the kernel side.
+- The version of the device kernel and whether it supports `PTRACE_GET_SYSCALL_INFO`; how the C library of the target platform implements `vfork`, `posix_spawn`, `rename` and `chmod`.
+- Whether `/proc/<pid>/maps` can be read on the device.
+- Whether injecting an `mmap` call into a traced process works on the device (7.1).
+- How the C library of the target platform implements system calls other than `readlink` that return a path; whether the return value of `readlink` should be translated back.
+- Which system calls the tools in an image actually issue (the same as section 8 of the test plan).
+- Whether the `RUN` step of a build in PolarisTerm has the same fallback when `hue-init` is missing (section 5.2 of the architecture only describes running through `hue-init`).
+- How symbolic links are kept when an image is imported, and whether rewriting absolute links is feasible (7.2).
+
+## Appendix A: the programs used to reproduce on this machine
+
+The three programs were compiled with `gcc -O2` and run on this computer (x86_64, kernel 7.0, glibc); all three exited with code 0. They only observe the behaviour of the kernel; they are not part of the repository and are not compiled for AArch64.
+
+### A.1 Return value and write range of `PTRACE_GET_SYSCALL_INFO`
+
+A child process is traced. At every system call stop of the child the request is issued once the way lines 448 to 452 of `runtime/hue_init.c` do it (`data` is the address of `iov`, and 64 bytes of marker follow `iov`), then once the way the manual describes.
+
+```c
+#define _GNU_SOURCE
+#include <sys/ptrace.h>
+#include <sys/wait.h>
+#include <sys/uio.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <linux/ptrace.h>
+
+int main(void) {
+  pid_t c = fork();
+  if (c == 0) { ptrace(PTRACE_TRACEME, 0, 0, 0); raise(SIGSTOP); write(1, "", 0); _exit(0); }
+  int st; waitpid(c, &st, 0);
+  ptrace(PTRACE_SETOPTIONS, c, 0, (void*)(PTRACE_O_TRACESYSGOOD | PTRACE_O_EXITKILL));
+  ptrace(PTRACE_SYSCALL, c, 0, 0);
+  for (;;) {
+    pid_t g = waitpid(c, &st, __WALL);
+    if (g == -1 || WIFEXITED(st) || WIFSIGNALED(st)) break;
+    if (WIFSTOPPED(st) && WSTOPSIG(st) == (SIGTRAP | 0x80)) {
+      struct ptrace_syscall_info info;            /* the first 80 bytes have the layout of the structure in hue_init.c */
+      struct { struct iovec iov; unsigned char tail[64]; } buf;
+      memset(&info, 0, sizeof info);
+      memset(&buf, 0xAA, sizeof buf);
+      buf.iov.iov_base = &info; buf.iov.iov_len = sizeof(info) - 8;
+      long rc = ptrace(PTRACE_GET_SYSCALL_INFO, c, (void*)(sizeof(info) - 8), &buf.iov);
+      int changed = 0;
+      for (size_t i = 0; i < sizeof buf.tail; i++) if (buf.tail[i] != 0xAA) changed++;
+      struct ptrace_syscall_info si; memset(&si, 0, sizeof si);
+      long rc2 = ptrace(PTRACE_GET_SYSCALL_INFO, c, (void*)sizeof si, &si);
+      printf("hue_init style: rc=%ld, bytes changed after iov=%d; manual style: rc=%ld op=%u\n",
+             rc, changed, rc2, si.op);
+      ptrace(PTRACE_SYSCALL, c, 0, 0);
+    } else {
+      ptrace(PTRACE_SYSCALL, c, 0, 0);
+    }
+  }
+  return 0;
+}
+```
+
+Result: at every entry stop the `hue_init style` return value is 80 and all 64 bytes after `iov` are changed; at every return stop the return value is 33 and 17 bytes are changed; the return value is never 0. The `manual style` return value is the same; `op` is 1 at entry stops and 2 at return stops.
+
+### A.2 Whether children of `vfork` and `posix_spawn` are traced automatically
+
+A traced child creates one child with `vfork()` and one with `posix_spawn()`. The tracer uses the same trace options as `hue-init`, once without `PTRACE_O_TRACEVFORK` and once with it, and counts the children and events it sees.
+
+```c
+#define _GNU_SOURCE
+#include <sys/ptrace.h>
+#include <sys/wait.h>
+#include <spawn.h>
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <linux/ptrace.h>
+extern char **environ;
+
+static void run(int use_posix_spawn, int with_vfork_opt) {
+  pid_t c = fork();
+  if (c == 0) {
+    ptrace(PTRACE_TRACEME, 0, 0, 0); raise(SIGSTOP);
+    pid_t k;
+    if (use_posix_spawn) { char *av[] = {"/bin/true", 0}; posix_spawn(&k, "/bin/true", 0, 0, av, environ); }
+    else { k = vfork(); if (k == 0) _exit(0); }
+    waitpid(k, &(int){0}, 0);
+    _exit(0);
+  }
+  int st; waitpid(c, &st, 0);
+  long opts = PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC | PTRACE_O_TRACEFORK |
+              PTRACE_O_TRACECLONE | PTRACE_O_TRACEEXIT | PTRACE_O_EXITKILL;
+  if (with_vfork_opt) opts |= PTRACE_O_TRACEVFORK;
+  ptrace(PTRACE_SETOPTIONS, c, 0, (void*)opts);
+  ptrace(PTRACE_SYSCALL, c, 0, 0);
+  int events = 0, children = 0, stops = 0;
+  for (;;) {
+    pid_t g = waitpid(-1, &st, __WALL);
+    if (g == -1) break;
+    if (WIFEXITED(st) || WIFSIGNALED(st)) continue;
+    if (((unsigned)st >> 16) == PTRACE_EVENT_VFORK) events++;
+    if (g != c) { children = 1; if (WSTOPSIG(st) == (SIGTRAP | 0x80)) stops++; }
+    int sig = WSTOPSIG(st);
+    if (sig == (SIGTRAP | 0x80) || sig == SIGTRAP || sig == SIGSTOP) sig = 0;
+    ptrace(PTRACE_SYSCALL, g, 0, (void*)(long)sig);
+  }
+  printf("%s TRACEVFORK=%d: vfork events=%d, child seen by the tracer=%s, syscall stops of the child=%d\n",
+         use_posix_spawn ? "posix_spawn" : "vfork     ", with_vfork_opt, events, children ? "yes" : "no", stops);
+}
+
+int main(void) { run(0, 0); run(0, 1); run(1, 0); run(1, 1); return 0; }
+```
+
+Result: without `PTRACE_O_TRACEVFORK` the tracer sees nothing of the child in either case (0 `vfork` events, 0 system call stops of the child); with it, both cases give 1 `vfork` event, the child of `vfork()` has 1 system call stop and the child of `posix_spawn` has 65.
+
+### A.3 Where the address 64 KiB below the stack pointer lies
+
+A thread with a 32 KiB stack reads `/proc/self/maps`, finds the mapping that contains the stack pointer, and then looks at which mapping the address 64 KiB below the stack pointer falls into.
+
+```c
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+static int find(FILE *f, unsigned long a, unsigned long *lo, unsigned long *hi) {
+  rewind(f); char l[512];
+  while (fgets(l, sizeof l, f)) {
+    unsigned long s, e;
+    if (sscanf(l, "%lx-%lx", &s, &e) == 2 && a >= s && a < e) { *lo = s; *hi = e; return 1; }
+  }
+  return 0;
+}
+
+static void *fn(void *x) {
+  char p[4096]; memset(p, 1, sizeof p);
+  unsigned long sp = (unsigned long)p, a64 = (sp - 65536UL) & ~7UL, lo, hi;
+  FILE *f = fopen("/proc/self/maps", "r");
+  find(f, sp, &lo, &hi);  printf("stack pointer is in %lx-%lx (%lu KiB)\n", lo, hi, (hi - lo) / 1024);
+  printf("sp-64K is in a mapping: %d\n", find(f, a64, &lo, &hi));
+  fclose(f); return p[0] ? x : x;
+}
+
+int main(void) {
+  pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 32 * 1024);
+  pthread_t t; pthread_create(&t, &a, fn, 0); pthread_join(t, 0); return 0;
+}
+```
+
+Result: the mapping that contains the stack pointer is 36 KiB; the address 64 KiB below the stack pointer is not in that mapping but is in another mapping (a write to that address by the tracer would succeed).
