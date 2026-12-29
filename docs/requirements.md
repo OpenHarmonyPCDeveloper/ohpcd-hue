@@ -14,7 +14,8 @@ Addition of 2026-12-29: this repository has moved the reading of the configurati
 Addition of 2026-12-29: the current state of continuous integration and of the helper program for the tests on a real
 device is updated against 3bc8be7, and the line numbers of `.github/workflows/ci.yml` are those of that commit. Compared
 with 8ee8462, 3bc8be7 does not change the files under `runtime/`, `scripts/build.sh` or `scripts/test_host.sh`, so the
-line numbers that refer to them are unchanged. This file only describes; it changes no program. Nothing was built with the
+line numbers that refer to them are unchanged. 3bc8be7 adds content to `CONTRIBUTING.zh-CN.md`; the line numbers that
+refer to it have been checked again against 3bc8be7. This file only describes; it changes no program. Nothing was built with the
 build script or run on a device.
 -->
 
@@ -28,7 +29,7 @@ This repository, ohpcd-hue, currently holds the runtime of HUE: the path-transla
 
 The direct consumer of the runtime is PolarisTerm (ohpcd-hue `README.zh-CN.md:28`). The end users are developers who use PolarisTerm on a HarmonyOS PC and need to run or build software in a container environment (polaristerm `README.zh-CN.md:18`). Whether applications other than PolarisTerm use HUE has not been decided (section 2.3).
 
-The boss's instruction of 2026-12-29 21:49 (quoted verbatim; the directory path at the start of the original is not written into documents under the repository's rules, and is replaced with "the ohpcd-hue repository", see ohpcd-hue `CONTRIBUTING.zh-CN.md:48`; the original is in Chinese): 「ohpcd-hue 仓库是一个我们定义的 HUE 用户态“容器”引擎，他的构成比较像 runner，是二进制形式，需要你按照 runner 的团队模式建立一个团队，整体归属于 ohpcd 大项目群」. In English: the ohpcd-hue repository is a HUE user-space "container" engine of our own definition; its make-up is rather like that of runner, in binary form; a team is to be set up following the runner team model, and the whole belongs to the ohpcd project group. On this basis this product line was established, with the roles of product manager, architect, developer, tester, and build and release.
+The boss's instruction of 2026-12-29 21:49 (quoted verbatim; the directory path at the start of the original is not written into documents under the repository's rules, and is replaced with "the ohpcd-hue repository", see ohpcd-hue `CONTRIBUTING.zh-CN.md:64`; the original is in Chinese): 「ohpcd-hue 仓库是一个我们定义的 HUE 用户态“容器”引擎，他的构成比较像 runner，是二进制形式，需要你按照 runner 的团队模式建立一个团队，整体归属于 ohpcd 大项目群」. In English: the ohpcd-hue repository is a HUE user-space "container" engine of our own definition; its make-up is rather like that of runner, in binary form; a team is to be set up following the runner team model, and the whole belongs to the ohpcd project group. On this basis this product line was established, with the roles of product manager, architect, developer, tester, and build and release.
 
 ## 2. Users and use cases
 
@@ -39,7 +40,7 @@ The boss's instruction of 2026-12-29 21:49 (quoted verbatim; the directory path 
 | End user (developer) | Runs jobs, builds images, opens a terminal, and imports and exports images in the HUE environment of PolarisTerm | polaristerm `README.zh-CN.md:18`; `src/renderer/src/HuePanel.tsx:298-315` |
 | Host application PolarisTerm | Takes `hue-init` and `libhueshim.so`, and starts `hue-init` child processes to run jobs, terminals and the `RUN` step of builds | polaristerm `deps/hue.json:3-26`; `src/main/hue.ts:751-787`, `:835-907`, `:1186` |
 | Image author | Makes images that can be used in HUE: executables must be signed and the image carries its own tools | ohpcd-hue `docs/image-spec.zh-CN.md:9-10`; polaristerm `docs/known-limitations.zh-CN.md:56` |
-| Contributors and maintainers of this repository | Build, check, sign, run the pre-commit scan, write documents in Chinese and English | ohpcd-hue `CONTRIBUTING.zh-CN.md:14-26`, `:41-48` |
+| Contributors and maintainers of this repository | Build, check, sign, run the pre-commit scan, write documents in Chinese and English | ohpcd-hue `CONTRIBUTING.zh-CN.md:14-31`, `:46-64` |
 
 ### 2.2 Use cases
 
@@ -88,7 +89,7 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 | A-11 | Continuous integration: checks the syntax, the usage output and the exit codes of the build script; scans all tracked files and runs the tests of the scanner itself; runs the host-side unit tests and the syntax check of `runtime/hue_init.c` (`scripts/test_host.sh`); checks the syntax of the shim (warnings are only reported); checks that the Chinese and English documents come in pairs. It does not compile | ohpcd-hue `.github/workflows/ci.yml:20-32` |
 | A-12 | Documents: README, how it works, image specification and build, each in Chinese and English | ohpcd-hue `README.zh-CN.md:32-36` |
 | A-13 | Version file, currently 0.1.0 | ohpcd-hue `VERSION:1` |
-| A-14 | Contribution rules: commits carry a Developer Certificate of Origin; documents under `docs/` come in Chinese and English; documents contain no personal paths or internal addresses | ohpcd-hue `CONTRIBUTING.zh-CN.md:45-48`, `:57-65` |
+| A-14 | Contribution rules: commits carry a Developer Certificate of Origin; documents under `docs/` come in Chinese and English; documents contain no personal paths or internal addresses | ohpcd-hue `CONTRIBUTING.zh-CN.md:61-64`, `:73-81` |
 
 ### 3.2 What is in PolarisTerm (the engine logic)
 
@@ -290,12 +291,12 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 - Description: documents state only what the code actually does; what the specification describes but is not implemented is corrected or marked as planned.
 - Acceptance criteria: every item in section 3.3 has an outcome (corrected, marked as planned, or removed); the architect's review conclusions on the image specification are carried out.
-- Basis: ohpcd-hue `CONTRIBUTING.zh-CN.md:47`; section 3.3 of this document.
+- Basis: ohpcd-hue `CONTRIBUTING.zh-CN.md:63`; section 3.3 of this document.
 
 **REQ-20 Documents in Chinese and English**　Priority: Must　Status: Present (this repository)
 
 - Acceptance criteria: every document under `docs/` exists in Chinese and in English with the same sections and order; when one is changed, the other is changed in the same pull request.
-- Basis: ohpcd-hue `CONTRIBUTING.zh-CN.md:45`.
+- Basis: ohpcd-hue `CONTRIBUTING.zh-CN.md:61`.
 
 **REQ-21 Tests of the runtime**　Priority: Must　Status: Partly
 

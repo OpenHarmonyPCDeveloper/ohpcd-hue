@@ -9,7 +9,8 @@ ohpcd-platform 7ebbf84c；ohpcd-artifacts 8fda841。文中「依据」写成「�
 2026-12-29 补充：本仓库已经把读配置、`translate_path`、`reverse_translate` 从 `runtime/hue_init.c` 移到 `runtime/hue_path.c`，
 涉及这几个函数的依据指向 `runtime/hue_path.c`；ohpcd-hue 的行号已按 8ee8462 重新核对。
 2026-12-29 补充：持续集成和真机测试辅助程序的现状按 3bc8be7 更新，`.github/workflows/ci.yml` 的行号以它为准；
-3bc8be7 相对 8ee8462 没有改动 `runtime/` 下的文件、`scripts/build.sh` 和 `scripts/test_host.sh`，引用它们的行号不变。
+3bc8be7 相对 8ee8462 没有改动 `runtime/` 下的文件、`scripts/build.sh` 和 `scripts/test_host.sh`，引用它们的行号不变；
+3bc8be7 给 `CONTRIBUTING.zh-CN.md` 加了内容，引用它的行号已按 3bc8be7 重新核对。
 本文件只做梳理，不改程序；没有用构建脚本构建，也没有在设备上运行。
 -->
 
@@ -23,7 +24,7 @@ HUE（Harmony Usermode Engine）是用户态容器引擎：不使用挂载点、
 
 直接取用运行时的是 PolarisTerm（ohpcd-hue `README.zh-CN.md:28`）。最终使用者是在 HarmonyOS 个人电脑上使用 PolarisTerm、需要在容器环境里运行或构建软件的开发者（polaristerm `README.zh-CN.md:18`）。PolarisTerm 以外的应用是否使用 HUE 还没有定（第 2.3 节）。
 
-老板 2026-12-29 21:49 的指示（原话，开头的仓库目录路径按仓库规定不写进文档，换成「ohpcd-hue 仓库」，见 ohpcd-hue `CONTRIBUTING.zh-CN.md:48`）：「ohpcd-hue 仓库是一个我们定义的 HUE 用户态“容器”引擎，他的构成比较像 runner，是二进制形式，需要你按照 runner 的团队模式建立一个团队，整体归属于 ohpcd 大项目群」。据此设立了这条产品线，岗位有产品经理、架构师、开发、测试、构建与发布。
+老板 2026-12-29 21:49 的指示（原话，开头的仓库目录路径按仓库规定不写进文档，换成「ohpcd-hue 仓库」，见 ohpcd-hue `CONTRIBUTING.zh-CN.md:64`）：「ohpcd-hue 仓库是一个我们定义的 HUE 用户态“容器”引擎，他的构成比较像 runner，是二进制形式，需要你按照 runner 的团队模式建立一个团队，整体归属于 ohpcd 大项目群」。据此设立了这条产品线，岗位有产品经理、架构师、开发、测试、构建与发布。
 
 ## 2. 使用者与使用场景
 
@@ -34,7 +35,7 @@ HUE（Harmony Usermode Engine）是用户态容器引擎：不使用挂载点、
 | 最终使用者（开发者） | 在 PolarisTerm 的 HUE 环境里运行任务、构建镜像、打开终端、导入和导出镜像 | polaristerm `README.zh-CN.md:18`；`src/renderer/src/HuePanel.tsx:298-315` |
 | 宿主应用 PolarisTerm | 取用 `hue-init` 和 `libhueshim.so`，启动 `hue-init` 子进程来运行任务、终端和构建中的 `RUN` | polaristerm `deps/hue.json:3-26`；`src/main/hue.ts:751-787`、`:835-907`、`:1186` |
 | 镜像制作者 | 制作能在 HUE 里使用的镜像：可执行文件要签名，镜像自带工具 | ohpcd-hue `docs/image-spec.zh-CN.md:9-10`；polaristerm `docs/known-limitations.zh-CN.md:56` |
-| 本仓库的贡献者和维护者 | 构建、核对、签名、提交前扫描、写中英文档 | ohpcd-hue `CONTRIBUTING.zh-CN.md:14-26`、`:41-48` |
+| 本仓库的贡献者和维护者 | 构建、核对、签名、提交前扫描、写中英文档 | ohpcd-hue `CONTRIBUTING.zh-CN.md:14-31`、`:46-64` |
 
 ### 2.2 使用场景
 
@@ -83,7 +84,7 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 | A-11 | 持续集成：检查构建脚本的语法、用法输出和退出码；扫描全部被跟踪的文件，并运行扫描脚本自己的测试；运行宿主侧的单元测试和 `runtime/hue_init.c` 的语法检查（`scripts/test_host.sh`）；检查垫片的语法（警告只报告）；检查中英文文档是否配对。不编译 | ohpcd-hue `.github/workflows/ci.yml:20-32` |
 | A-12 | 文档：README、工作原理、镜像规范、构建，都是中英文各一份 | ohpcd-hue `README.zh-CN.md:32-36` |
 | A-13 | 版本号文件，现在是 0.1.0 | ohpcd-hue `VERSION:1` |
-| A-14 | 贡献规定：提交带开发者原创声明，`docs/` 下中英文成对，文档不写个人路径和内部地址 | ohpcd-hue `CONTRIBUTING.zh-CN.md:45-48`、`:57-65` |
+| A-14 | 贡献规定：提交带开发者原创声明，`docs/` 下中英文成对，文档不写个人路径和内部地址 | ohpcd-hue `CONTRIBUTING.zh-CN.md:61-64`、`:73-81` |
 
 ### 3.2 在 PolarisTerm 里的（引擎逻辑）
 
@@ -285,12 +286,12 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 
 - 说明：文档只写代码确实做了的事；规范里写了但没有实现的内容，改正或者标明是规划。
 - 验收标准：3.3 节列出的每一项都有处理结果（改正、标明规划或删除）；架构师对镜像规范的评审结论得到落实。
-- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:47`；本文 3.3 节。
+- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:63`；本文 3.3 节。
 
 **REQ-20 文档中英文成对**　优先级：必须　现状：已有（本仓库）
 
 - 验收标准：`docs/` 下每份文档有中英文两份，小节与顺序相同；改了其中一份，同一个合并请求里改另一份。
-- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:45`。
+- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:61`。
 
 **REQ-21 运行时的测试**　优先级：必须　现状：部分
 
