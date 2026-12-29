@@ -8,6 +8,9 @@ ohpcd-platform 7ebbf84c；ohpcd-artifacts 8fda841。文中「依据」写成「�
 出自公司总体架构仓库的依据只写「公司总体架构仓库的决定记录」这类说法，不写它的仓库名、文件名和行号。
 2026-12-29 补充：本仓库已经把读配置、`translate_path`、`reverse_translate` 从 `runtime/hue_init.c` 移到 `runtime/hue_path.c`，
 涉及这几个函数的依据指向 `runtime/hue_path.c`；ohpcd-hue 的行号已按 8ee8462 重新核对。
+2026-12-29 补充：持续集成和真机测试辅助程序的现状按 3bc8be7 更新，`.github/workflows/ci.yml` 的行号以它为准；
+3bc8be7 相对 8ee8462 没有改动 `runtime/` 下的文件、`scripts/build.sh` 和 `scripts/test_host.sh`，引用它们的行号不变；
+3bc8be7 给 `CONTRIBUTING.zh-CN.md` 加了内容，引用它的行号已按 3bc8be7 重新核对。
 本文件只做梳理，不改程序；没有用构建脚本构建，也没有在设备上运行。
 -->
 
@@ -21,7 +24,7 @@ HUE（Harmony Usermode Engine）是用户态容器引擎：不使用挂载点、
 
 直接取用运行时的是 PolarisTerm（ohpcd-hue `README.zh-CN.md:28`）。最终使用者是在 HarmonyOS 个人电脑上使用 PolarisTerm、需要在容器环境里运行或构建软件的开发者（polaristerm `README.zh-CN.md:18`）。PolarisTerm 以外的应用是否使用 HUE 还没有定（第 2.3 节）。
 
-老板 2026-12-29 21:49 的指示（原话，开头的仓库目录路径按仓库规定不写进文档，换成「ohpcd-hue 仓库」，见 ohpcd-hue `CONTRIBUTING.zh-CN.md:48`）：「ohpcd-hue 仓库是一个我们定义的 HUE 用户态“容器”引擎，他的构成比较像 runner，是二进制形式，需要你按照 runner 的团队模式建立一个团队，整体归属于 ohpcd 大项目群」。据此设立了这条产品线，岗位有产品经理、架构师、开发、测试、构建与发布。
+老板 2026-12-29 21:49 的指示（原话，开头的仓库目录路径按仓库规定不写进文档，换成「ohpcd-hue 仓库」，见 ohpcd-hue `CONTRIBUTING.zh-CN.md:64`）：「ohpcd-hue 仓库是一个我们定义的 HUE 用户态“容器”引擎，他的构成比较像 runner，是二进制形式，需要你按照 runner 的团队模式建立一个团队，整体归属于 ohpcd 大项目群」。据此设立了这条产品线，岗位有产品经理、架构师、开发、测试、构建与发布。
 
 ## 2. 使用者与使用场景
 
@@ -32,7 +35,7 @@ HUE（Harmony Usermode Engine）是用户态容器引擎：不使用挂载点、
 | 最终使用者（开发者） | 在 PolarisTerm 的 HUE 环境里运行任务、构建镜像、打开终端、导入和导出镜像 | polaristerm `README.zh-CN.md:18`；`src/renderer/src/HuePanel.tsx:298-315` |
 | 宿主应用 PolarisTerm | 取用 `hue-init` 和 `libhueshim.so`，启动 `hue-init` 子进程来运行任务、终端和构建中的 `RUN` | polaristerm `deps/hue.json:3-26`；`src/main/hue.ts:751-787`、`:835-907`、`:1186` |
 | 镜像制作者 | 制作能在 HUE 里使用的镜像：可执行文件要签名，镜像自带工具 | ohpcd-hue `docs/image-spec.zh-CN.md:9-10`；polaristerm `docs/known-limitations.zh-CN.md:56` |
-| 本仓库的贡献者和维护者 | 构建、核对、签名、提交前扫描、写中英文档 | ohpcd-hue `CONTRIBUTING.zh-CN.md:14-26`、`:41-48` |
+| 本仓库的贡献者和维护者 | 构建、核对、签名、提交前扫描、写中英文档 | ohpcd-hue `CONTRIBUTING.zh-CN.md:14-31`、`:46-64` |
 
 ### 2.2 使用场景
 
@@ -78,10 +81,10 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 | A-08 | 构建、核对、签名脚本：交叉编译两个产物，核对架构、类型、依赖库、导出符号，`--sign` 给 `hue-init` 签名并读回核对 | ohpcd-hue `scripts/build.sh:54-62`、`:125-188`、`:204-258` |
 | A-09 | 每次构建写出 `dist/SHA256SUMS` | ohpcd-hue `scripts/build.sh:288-295` |
 | A-10 | 提交前扫描：查凭据、内部地址、个人路径和不合适入库的文件名；有它自己的测试 | ohpcd-hue `scripts/scan_before_commit.py:2-14`；`scripts/scan_before_commit_test.py:1-5` |
-| A-11 | 持续集成：检查脚本语法和用法输出，扫描全部被跟踪的文件；不编译 | ohpcd-hue `.github/workflows/ci.yml:17-22` |
+| A-11 | 持续集成：检查构建脚本的语法、用法输出和退出码；扫描全部被跟踪的文件，并运行扫描脚本自己的测试；运行宿主侧的单元测试和 `runtime/hue_init.c` 的语法检查（`scripts/test_host.sh`）；检查垫片的语法（警告只报告）；检查中英文文档是否配对。不编译 | ohpcd-hue `.github/workflows/ci.yml:20-32` |
 | A-12 | 文档：README、工作原理、镜像规范、构建，都是中英文各一份 | ohpcd-hue `README.zh-CN.md:32-36` |
 | A-13 | 版本号文件，现在是 0.1.0 | ohpcd-hue `VERSION:1` |
-| A-14 | 贡献规定：提交带开发者原创声明，`docs/` 下中英文成对，文档不写个人路径和内部地址 | ohpcd-hue `CONTRIBUTING.zh-CN.md:45-48`、`:57-65` |
+| A-14 | 贡献规定：提交带开发者原创声明，`docs/` 下中英文成对，文档不写个人路径和内部地址 | ohpcd-hue `CONTRIBUTING.zh-CN.md:61-64`、`:73-81` |
 
 ### 3.2 在 PolarisTerm 里的（引擎逻辑）
 
@@ -126,7 +129,7 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 | C-11 | 防篡改：部署后去掉写权限；`~/.hue` 是只读区域，运行时拒绝写入；镜像激活时校验 sha256 | 本仓库的代码里都没有；`hue-init` 对 `~/.hue` 只做路径映射 | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`；`runtime/hue_path.c:128-131` |
 | C-12 | 基础工具「拷贝设备系统二进制」再签名 | PolarisTerm 的代码注释记着相反的实测结果：系统二进制的拷贝副本无法执行 | ohpcd-hue `docs/image-spec.zh-CN.md:68`；polaristerm `src/main/hue.ts:1343-1345`、`:1265-1267` |
 | C-13 | 变更记录 | 只有模板和 Unreleased 一节（记拆分和批次 1 的改动），没有 0.1.0 的条目 | ohpcd-hue `CHANGELOG.md:1-46` |
-| C-14 | 运行时的测试 | 路径转换部分已有单元测试：`tests/test_hue_path.c` 由 `scripts/test_host.sh` 在本机用 gcc 编译并运行，在 8ee8462 上是 58 个用例、167 个输入，覆盖读配置和路径转换（含 `getcwd` 用的反向翻译），不覆盖跟踪部分；持续集成不编译，也不运行这些测试；把它加进持续集成已排在开发岗位的队列里，仓库里还没有对应的改动 | ohpcd-hue `tests/test_hue_path.c`；`scripts/test_host.sh:64-78`；`.github/workflows/ci.yml:17-22` |
+| C-14 | 运行时的测试 | 路径转换部分已有单元测试：`tests/test_hue_path.c` 由 `scripts/test_host.sh` 用 gcc 编译并运行，在 8ee8462 上是 58 个用例、167 个输入，覆盖读配置和路径转换（含 `getcwd` 用的反向翻译），不覆盖跟踪部分；在 3bc8be7 上持续集成也运行这些测试，在托管运行机上的结果还没有看到 | ohpcd-hue `tests/test_hue_path.c`；`scripts/test_host.sh:64-78`；`.github/workflows/ci.yml:28` |
 
 镜像规范与代码不一致的地方，架构师正在另行评审；这里只列出对照结果。
 
@@ -283,18 +286,18 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 
 - 说明：文档只写代码确实做了的事；规范里写了但没有实现的内容，改正或者标明是规划。
 - 验收标准：3.3 节列出的每一项都有处理结果（改正、标明规划或删除）；架构师对镜像规范的评审结论得到落实。
-- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:47`；本文 3.3 节。
+- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:63`；本文 3.3 节。
 
 **REQ-20 文档中英文成对**　优先级：必须　现状：已有（本仓库）
 
 - 验收标准：`docs/` 下每份文档有中英文两份，小节与顺序相同；改了其中一份，同一个合并请求里改另一份。
-- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:45`。
+- 依据：ohpcd-hue `CONTRIBUTING.zh-CN.md:61`。
 
 **REQ-21 运行时的测试**　优先级：必须　现状：部分
 
-- 说明：读配置、路径转换规则和 `getcwd` 用的反向翻译已有单元测试（`tests/test_hue_path.c`，由 `scripts/test_host.sh` 在本机用 gcc 编译并运行，不需要 DevEco Studio，在 8ee8462 上是 58 个用例、167 个输入）；跟踪部分（系统调用进入时的改写、`getcwd` 返回时写回、退出码、信号、子进程）还没有自动化测试，要在有 DevEco Studio 的机器上编译、在设备上运行。
-- 验收标准：每条转换规则有对应用例（已有）；测试能用一条命令运行（路径转换部分已满足：`scripts/test_host.sh`）；跟踪部分在设备上有自动化用例；持续集成运行宿主侧的测试；测试结果写进合并请求。
-- 依据：ohpcd-hue `tests/test_hue_path.c`；`scripts/test_host.sh:64-78`；`.github/workflows/ci.yml:17-22`（持续集成不编译，也不运行这些测试）。
+- 说明：读配置、路径转换规则和 `getcwd` 用的反向翻译已有单元测试（`tests/test_hue_path.c`，由 `scripts/test_host.sh` 用 gcc 编译并运行，不需要 DevEco Studio，在 8ee8462 上是 58 个用例、167 个输入）；跟踪部分（系统调用进入时的改写、`getcwd` 返回时写回、退出码、信号、子进程）还没有自动化测试，要在有 DevEco Studio 的机器上编译、在设备上运行。
+- 验收标准：每条转换规则有对应用例（已有）；测试能用一条命令运行（路径转换部分已满足：`scripts/test_host.sh`）；跟踪部分在设备上有自动化用例；持续集成运行宿主侧的测试（已加进持续集成的配置，在托管运行机上的结果还没有看到）；测试结果写进合并请求。
+- 依据：ohpcd-hue `tests/test_hue_path.c`；`scripts/test_host.sh:64-78`；`.github/workflows/ci.yml:28`（持续集成运行宿主侧的测试，不编译）。
 
 **REQ-22 构建产物的核对**　优先级：应当　现状：已有（本仓库）
 
@@ -524,7 +527,7 @@ Runner 的源码里没有 hue。架构仓库的图稿也记着：Runner 的强�
 
 ### 8.12 真机核对和签名材料怎么安排
 
-- **背景。** 真机上的测试需要签名后的 `hue-init`、按镜像规范布置的镜像，以及为测试另外编写的辅助程序；镜像里的每个可执行文件都要用用户证书签名（REQ-11）。自签的 `hue-init` 能不能在设备上运行，文档没有说明，也没有核实（第 9 节）。构建脚本支持自签和证书签名两种方式，证书和口令只从环境变量读（REQ-10、REQ-12）；发布用哪一种、材料由谁保管、真机核对由谁在哪台设备上做，都没有定。
+- **背景。** 真机上的测试需要签名后的 `hue-init`、按镜像规范布置的镜像，以及为测试另外编写的辅助程序；辅助程序的源码已经写好（`tests/helper/hue-test-helper.c`，只用 C 库和 pthread，在宿主侧用 gcc 编译没有警告），用 SDK 编译和签名要等构建机；镜像里的每个可执行文件都要用用户证书签名（REQ-11）。自签的 `hue-init` 能不能在设备上运行，文档没有说明，也没有核实（第 9 节）。构建脚本支持自签和证书签名两种方式，证书和口令只从环境变量读（REQ-10、REQ-12）；发布用哪一种、材料由谁保管、真机核对由谁在哪台设备上做，都没有定。
 - **选项。**
   1. 指定一台测试设备和一个保管签名材料的人，由他在构建机上给测试用的程序签名；发布用证书签名。
   2. 先只用自签的 `hue-init`，弄清它能不能在设备上运行。辅助程序不签名就不能用，一部分测试用例做不了。
@@ -541,7 +544,7 @@ Runner 的源码里没有 hue。架构仓库的图稿也记着：Runner 的强�
   2. 允许在持续集成或本机安装发行版自带的 aarch64 工具链和 qemu-user。它们面向 glibc，不是目标平台，只用来发现编译错误和做粗略的运行试验。
   3. 另外找面向 musl 的 aarch64 工具链。它更接近目标，但来源需要另行审查。
 - **建议。** 选项 2，作为成本低的检查，并在结果里注明它不是正式的构建（测试方案 7.2 节的建议）。
-- **拖着不决定的影响。** 只在 aarch64 或 musl 的头文件下才会出现的编译错误，现在没有任何一道检查能发现；持续集成对 `runtime/hue_init.c` 完全没有覆盖。这一项与产品需求的关系只在 REQ-21（运行时的测试）和 REQ-04（支持的平台范围）的验证上。
+- **拖着不决定的影响。** 只在 aarch64 或 musl 的头文件下才会出现的编译错误，现在没有任何一道检查能发现；持续集成对 `runtime/hue_init.c` 只做语法检查（用替代的头文件，`scripts/test_host.sh`），不为 aarch64 编译。这一项与产品需求的关系只在 REQ-21（运行时的测试）和 REQ-04（支持的平台范围）的验证上。
 - **对应的章节。** 测试方案 7.2 节、第 6.2 节；修复方案第 1.1 节的 D-2；现状架构和发布流程里没有对应项。
 
 ## 9. 没有核实的事项
