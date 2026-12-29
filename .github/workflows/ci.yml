@@ -15,8 +15,18 @@ jobs:
         with:
           python-version: '3.12'
       # 编译（bash scripts/build.sh）要用 DevEco Studio 自带的 OpenHarmony SDK，托管运行机上没有它：
-      # build.sh 找不到时以退出码 4 结束。所以这里不编译，只检查脚本的语法和用法输出，再扫描入库的文件。
-      # 产物在有 DevEco Studio 的机器上构建，见 docs/build.md。
-      - run: bash -n scripts/build.sh
-      - run: bash scripts/build.sh --help
-      - run: python scripts/scan_before_commit.py --all
+      # build.sh 找不到时以退出码 4 结束。所以这里不编译，只检查脚本的语法、用法输出和退出码，再运行不需要
+      # SDK 的检查：扫描入库的文件、宿主侧的测试和文档配对检查。产物在有 DevEco Studio 的机器上构建，见 docs/build.md。
+      - run: bash -n scripts/build.sh # 构建脚本的语法
+      - run: bash scripts/build.sh --help # 构建脚本的用法输出
+      # 下面三步核对 scripts/build.sh 的退出码（含义见它开头的注释）：先运行，退出码不是括号里写的那个时这一步失败
+      - run: rc=0; bash scripts/build.sh -h || rc=$?; test "$rc" -eq 0 # -h 打印用法后应以 0 结束
+      - run: rc=0; bash scripts/build.sh --no-such-option || rc=$?; test "$rc" -eq 2 # 不认识的选项是用法错误，应以 2 结束
+      - run: rc=0; bash scripts/build.sh --check || rc=$?; test "$rc" -eq 4 # --check 应以 4 结束：托管运行机上没有 DevEco Studio，脚本找不到它的工具
+      - run: python scripts/scan_before_commit.py --all # 扫描全部入库的文件，发现凭据、内部地址、个人路径等时失败
+      - run: python scripts/scan_before_commit_test.py # 扫描脚本自己的测试
+      - run: bash scripts/test_host.sh # 宿主侧的单元测试（tests/test_hue_path.c）和 runtime/hue_init.c 的语法检查，只需要 gcc
+      # 垫片的语法检查。-Wall -Wextra 只报告、不拦截：runtime/hue_shim.c 现在有两条警告（一个参数没有用到、给 stat
+      # 传了空指针），等垫片去留的决定之后再处理。语法错误本身仍然使这一步失败。
+      - run: gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c # 垫片的语法检查，警告只报告
+      - run: python scripts/check_doc_pairs.py # 中英文文档成对：每个 .zh-CN.md 都有同名的不带后缀的文件，两份的小节标题数量和级别序列相同

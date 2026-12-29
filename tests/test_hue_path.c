@@ -1,7 +1,7 @@
 /* runtime/hue_path.c 的宿主侧单元测试：读配置、translate_path（正向翻译）和 reverse_translate（反向翻译）。
  *
  * 用例编号、输入和预期结果与 docs/testing.zh-CN.md 对应：第 3.3 节（T-xx）、第 3.4 节（E-xx）、第 3.5 节（N-xx）、
- * 第 3.6 节（G-xx）和第 3.11 节的 D-03，也就是文档里运行位置写「本机（夹具）」的全部用例。
+ * 第 3.6 节（G-xx）和第 3.11 节的 D-03，也就是文档里运行位置写 scripts/test_host.sh 的全部用例。
  * 预期结果按 runtime/hue_path.c 的现行代码写成。docs/fix-plan.zh-CN.md 第 3 节的修复实施之后，受影响的用例按
  * 修复后的行为写预期结果，并在编号旁边注明是哪一项修复（PB-xx）改了它；没有注明的用例还是现行的行为，文档第 9 节
  * （F-01、F-02、F-03、F-04、F-05、F-06、F-10）对它们有说明，在对应用例旁也有注释，是否修改另行决定。
@@ -335,7 +335,7 @@ static void section_3_4(void) {
 
   /* E-18，按 PB-12：翻译结果放不进缓冲区时不截断，改为不改写——返回 0、输出原路径，并向标准错误打印一行日志。
    * 原来的现行行为（F-06）是 4090 个字符的路径返回 1、输出被截断成 4095 个字符。
-   * 其余输入是边界：$IMAGE 加原路径、或者第 1 条规则里上层目录的路径，正好放得下的最长路径（改写，没有日志），
+   * 其余输入是边界：$IMAGE 加原路径、或者第 2 条规则里上层目录的路径，正好放得下的最长路径（改写，没有日志），
    * 和比它长一个字符的路径（不改写，一行日志） */
   {
     char in[PATH_MAX * 2], out[PATH_MAX], want[PATH_MAX];
@@ -374,7 +374,7 @@ static void section_3_4(void) {
     got_int("E-18", "比正好放得下长一个字符时标准错误里说明路径过长的行数",
             count_lines_with(stderr_file, "path too long"), 1);
 
-    /* 第 1 条规则（$HOME_REAL/usr/local/…）：上层目录里的路径正好放得下时照常改写，长一个字符时不改写 */
+    /* 第 2 条规则（$HOME_REAL/usr/local/…）：上层目录里的路径正好放得下时照常改写，长一个字符时不改写 */
     size_t k = PATH_MAX - 1 - strlen(g_ov_upper) - strlen("/usr/local/");
     size_t in_len = join(in, sizeof in, home_real, "/usr/local/");
     memset(in + in_len, 'a', k);
@@ -384,7 +384,7 @@ static void section_3_4(void) {
     stderr_restore(saved);
     join(want, sizeof want, g_ov_upper, in + strlen(home_real));
     record("E-18", "translate_path", in, ret, out, 1, want);
-    got_int("E-18", "第 1 条规则的路径正好放得下时标准错误里说明路径过长的行数",
+    got_int("E-18", "第 2 条规则的路径正好放得下时标准错误里说明路径过长的行数",
             count_lines_with(stderr_file, "path too long"), 0);
 
     in[in_len + k] = 'a';
@@ -393,7 +393,7 @@ static void section_3_4(void) {
     ret = translate_path(in, out, sizeof out);
     stderr_restore(saved);
     record("E-18", "translate_path", in, ret, out, 0, in);
-    got_int("E-18", "第 1 条规则的路径比正好放得下长一个字符时标准错误里说明路径过长的行数",
+    got_int("E-18", "第 2 条规则的路径比正好放得下长一个字符时标准错误里说明路径过长的行数",
             count_lines_with(stderr_file, "path too long"), 1);
   }
 
@@ -447,7 +447,7 @@ static void section_3_4(void) {
   got_string("E-27", "上层目录", g_ov_upper, "/tmp/hue-job-home/.hue-upper");
 }
 
-/* 第 3.5 节：不改写的情况（运行位置是「本机（夹具）」的三个） */
+/* 第 3.5 节：不改写的情况（运行位置是 scripts/test_host.sh 的三个） */
 static void section_3_5(void) {
   config_all();
   fwd("N-01", "", "./x", 0, NULL, NULL);
@@ -462,7 +462,7 @@ static void section_3_5(void) {
   fwd("N-03", image_root, "/bin/sh", 0, NULL, NULL);
 }
 
-/* 第 3.6 节：getcwd 的反向翻译（运行位置是「本机（夹具）」的十个） */
+/* 第 3.6 节：getcwd 的反向翻译（运行位置是 scripts/test_host.sh 的十个） */
 static void section_3_6(void) {
   config_all();
   rev("G-01", job_home, "/proj", 1, "", "/root/proj");
