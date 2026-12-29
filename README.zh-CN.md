@@ -37,6 +37,8 @@ PolarisTerm 把这两个文件放进它的应用安装包。PolarisTerm 的 `dep
 | [docs/architecture.md](docs/architecture.md) | 运行时的组成、运行方式、与 PolarisTerm 的约定、已知限制 | [English](docs/architecture.md)、[简体中文](docs/architecture.zh-CN.md) |
 | [docs/testing.md](docs/testing.md) | 测试方案：现有的检查、测试用例、持续集成的建议 | [English](docs/testing.md)、[简体中文](docs/testing.zh-CN.md) |
 | [docs/requirements.md](docs/requirements.md) | HUE 的产品说明和需求 | [English](docs/requirements.md)、[简体中文](docs/requirements.zh-CN.md) |
+| [docs/ci-flow.md](docs/ci-flow.md) | 持续集成里使用 HUE 的完整流程：目标态的流程与 HUE 一侧的接口契约（设计稿，尚未实施） | [English](docs/ci-flow.md)、[简体中文](docs/ci-flow.zh-CN.md) |
+| [docs/ci-gap.md](docs/ci-gap.md) | 在持续集成里使用 HUE：现状盘点、差距清单与开发安排建议 | [English](docs/ci-gap.md)、[简体中文](docs/ci-gap.zh-CN.md) |
 | [docs/release.md](docs/release.md) | 发布流程、产物清单、版本号和变更记录 | [English](docs/release.md)、[简体中文](docs/release.zh-CN.md) |
 | [docs/fix-plan.md](docs/fix-plan.md) | 运行时缺陷和限制的修复方案 | [English](docs/fix-plan.md)、[简体中文](docs/fix-plan.zh-CN.md) |
 
