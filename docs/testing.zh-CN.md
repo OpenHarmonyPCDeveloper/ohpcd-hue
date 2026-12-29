@@ -339,7 +339,7 @@
 
 1. （已实施）把 `translate_path`、`reverse_translate` 和读配置的代码拆到单独的编译单元 `runtime/hue_path.c` 和头文件 `runtime/hue_path.h` 里，`runtime/hue_init.c` 只保留 ptrace 的部分；同时加上单元测试 `tests/test_hue_path.c` 和运行它的 `scripts/test_host.sh`，`scripts/build.sh` 的编译命令也加上了新的源文件（`scripts/build.sh:275`）。第 3.3–3.6 节和第 3.11 节 D-03 的 58 个用例因此能在本机自动运行，不用再靠不在仓库里的夹具。
 2. 给「新路径放不进缓冲区」（`runtime/hue_init.c:225`）和「暂存区写不进去」（`runtime/hue_init.c:156–157`）这两个分支各拆出一个可以单独调用的小函数，或者加一个只用于测试的开关。现在这两个分支在真机上很难走到（G-18、W-01）。同样只有语法检查、没有单元测试的还有 `runtime/hue_init.c:140–169` 的 `rewrite_path_arg`：路径过长时不改写并打印一行日志的处理（E-18 只测了 `translate_path` 这一层）。
-3. 编写一个测试用的辅助程序，随镜像一起用 SDK 编译并签名。它要能发出指定的系统调用、在栈很小的线程里运行、创建线程和大量子进程、用 `vfork` 产生子进程。S-03、C-03、C-06、C-07、G-16、G-17、W-01 到 W-03 都要用它。
+3. 测试用的辅助程序的源码已经写好，在 `tests/helper/hue-test-helper.c`，本机能编译；用 SDK 编译和签名要等构建机（第 7.1 节）。它能发出指定的系统调用、在栈很小的线程里运行、创建线程和大量子进程、用 `vfork` 和 `posix_spawn` 产生子进程；每个子命令对应的用例编号写在文件开头的注释里，运行时的参数是 `--list` 时打印同一份清单。本机编译：`gcc -Wall -Wextra -std=c11 -pthread -o hue-test-helper tests/helper/hue-test-helper.c`。S-03、C-03、C-06、C-07、G-16 到 G-18、W-01 到 W-03，以及修复方案（`docs/fix-plan.zh-CN.md`）3.5、3.8、3.10、3.11、3.14 节新增的真机用例都要用它。
 4. `scripts/build.sh --check` 预期的符号清单（`scripts/build.sh:110–111`）和 `runtime/hue_shim.c` 里的函数定义是手工保持一致的。可以加一个检查，从源文件里数出函数定义再比较。本文核对过：现在两边都是 26 个，名字相同（第 4.1 节）。
 
 ### 5.2 要先下载工具的
