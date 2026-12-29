@@ -3,7 +3,7 @@
 [English](ci-flow.md) | [简体中文](ci-flow.zh-CN.md)
 
 <!--
-依据的版本（2026-12-30 核对）：ohpcd-hue 5976cbe；ohpcd-runner e08e537；polaristerm ca81710（含 a716166 对下载函数的改动）；ohpcd-artifacts 8fda841；
+依据的版本（2026-12-30 核对）：ohpcd-hue 211aab6；ohpcd-runner e08e537；polaristerm ca81710（含 a716166 对下载函数的改动）；ohpcd-artifacts 8fda841；
 ohpcd-ci 593fa51；ohpcd-kernel 3c0779f；平台门户 91678fc1；公司总体架构仓库 2026-12-29 的记录。文中「依据」写成「仓库 路径:行号」，行号指核对时该版本的行号。
 出自公司总体架构仓库的依据只写「公司总体架构仓库的决定记录」这类说法，不写它的文件名和行号。
 其他产品线的答复（2026-12-30，在本线任务 OPE-901 下）都是对方只读代码得到的，没有在设备上运行；本文引用时注明来源和提交号。
@@ -175,7 +175,7 @@ ohpcd-ci 593fa51；ohpcd-kernel 3c0779f；平台门户 91678fc1；公司总体�
 目标态新增的两件事：
 
 1. PolarisTerm 在 HUE 引擎可用时，让 Runner 多登记一个标签（GitHub 来源）或一项能力（平台来源），工作流用它选中能提供 HUE 环境的工位。只有 `HarmonyOS` 标签不够：它说明工位是鸿蒙电脑，不说明 HUE 引擎在这台工位上可用。
-2. PolarisTerm 把引擎的调用方式和 `hue-init` 的位置交给 Runner。`hue-init` 现在由 PolarisTerm 在应用启动时提取到用户主目录下的 `.hue-bin/`（ohpcd-hue `docs/architecture.zh-CN.md:214-215`）；Runner 启动它之前，先核对它的 SHA-256 与 PolarisTerm 交给它的一致（第 5.2.1 节的 D）。这项核对不能依赖 PolarisTerm 的提取步骤：它只按大小和 MD5 比较安装包里的文件与已经提取的文件（PolarisTerm 线的答复，ca81710 `src/main/hue.ts:1461-1466`），不对照登记的 SHA-256。PolarisTerm 没有把 SHA-256 交给 Runner 之前，Runner 能做的只是核对 `hue-init` 与部署记录里的 `runtime.sha256` 一致（第 4.2 节）：这能发现部署之后被改动的 `hue-init`，不能发现第一次部署时就拿错的文件。
+2. PolarisTerm 把引擎的调用方式和 `hue-init` 的位置交给 Runner。`hue-init` 现在由 PolarisTerm 在应用启动时提取到用户主目录下的 `.hue-bin/`（ohpcd-hue `docs/architecture.zh-CN.md:214-215`）；Runner 启动它之前，先核对它的 SHA-256 与 PolarisTerm 交给它的一致（第 5.2.1 节的 A）。这项核对不能依赖 PolarisTerm 的提取步骤：它只按大小和 MD5 比较安装包里的文件与已经提取的文件（PolarisTerm 线的答复，ca81710 `src/main/hue.ts:1461-1466`），不对照登记的 SHA-256。PolarisTerm 没有把 SHA-256 交给 Runner 之前，Runner 能做的只是核对 `hue-init` 与部署记录里的 `runtime.sha256` 一致（第 4.2 节）：这能发现部署之后被改动的 `hue-init`，不能发现第一次部署时就拿错的文件。
 
 ### 3.4 HUE 部署基础通用环境
 
@@ -232,33 +232,33 @@ ohpcd-ci 593fa51；ohpcd-kernel 3c0779f；平台门户 91678fc1；公司总体�
 | 输入 | 部署记录；Runner 写好的步骤脚本（ohpcd-runner `internal/executor/ciactions.go:84`） |
 | 输出 | 步骤的标准输出、标准错误和退出码，都由 Runner 收集 |
 | 凭证 | 步骤需要的凭据由 Runner 直接放进这一步的环境变量（ohpcd-runner `docs/architecture.zh-CN.md:88`），不经过 HUE 引擎，也不写进部署记录或环境描述 |
-| 失败与重试 | 退出码是 `hue-init` 的退出码：被跟踪程序的退出码；被信号终止时是 128 加信号编号；无法开始跟踪是 126；无法运行命令是 127（ohpcd-hue `runtime/hue_init.c:352-362`、`:307-316`）。步骤失败不自动重试（第 6 节） |
-| 清理 | `hue-init` 设置了 `PTRACE_O_EXITKILL`：它退出时，被跟踪的进程随之结束（ohpcd-hue `runtime/hue_init.c:368-375`）。Runner 超时或取消时结束整个进程组，`hue-init` 在其中 |
+| 失败与重试 | 退出码是 `hue-init` 的退出码：被跟踪程序的退出码；被信号终止时是 128 加信号编号；无法开始跟踪是 126；无法运行命令是 127（ohpcd-hue `runtime/hue_init.c:367-377`、`:402-411`）。步骤失败不自动重试（第 6 节） |
+| 清理 | `hue-init` 设置了 `PTRACE_O_EXITKILL`：它退出时，被跟踪的进程随之结束（ohpcd-hue `runtime/hue_init.c:383-390`）。Runner 超时或取消时结束整个进程组，`hue-init` 在其中 |
 | 复现 | 步骤看到的文件都来自镜像目录和作业目录；`PATH` 里只有镜像里的工具和 `/bin`、`/usr/bin`。环境变量按下面的表设置，每一次都相同 |
 
-**步骤怎样在 HUE 环境里运行。** Runner 把每一步的 `run` 写成脚本文件，交给 shell 执行（ohpcd-runner `docs/job-runtime.zh-CN.md:72`）。在 HUE 环境里，这条命令行变成 `hue-init /bin/sh -e <脚本>`：`hue-init` 启动，`execvp` 运行 `/bin/sh` 时路径被翻译进镜像（ohpcd-hue `docs/how-it-works.zh-CN.md:93`），实际运行的是镜像里带签名的 shell。shell 读脚本文件时，脚本在 Runner 的任务目录里，路径以设备上真实的主目录开头，不被翻译（`docs/how-it-works.zh-CN.md:89`），所以读得到。
+**步骤怎样在 HUE 环境里运行。** Runner 把每一步的 `run` 写成脚本文件，交给 shell 执行（ohpcd-runner `docs/job-runtime.zh-CN.md:72`）。在 HUE 环境里，这条命令行变成 `hue-init /bin/sh -e <脚本>`：`hue-init` 启动，`execvp` 运行 `/bin/sh` 时路径被翻译进镜像（ohpcd-hue `docs/how-it-works.zh-CN.md:95`），实际运行的是镜像里带签名的 shell。shell 读脚本文件时，脚本在 Runner 的任务目录里，路径以设备上真实的主目录开头，不被翻译（`docs/how-it-works.zh-CN.md:91`），所以读得到。
 
 镜像里有 `bash` 时，缺省的 `bash -e {0}` 同样能用；镜像里没有时，步骤要写 `shell: sh`（ohpcd-runner `docs/deployment.zh-CN.md:241`）。
 
-步骤的环境变量按下表设置。左边四个是 `hue-init` 读的（ohpcd-hue `docs/how-it-works.zh-CN.md:115-119`），其余是给步骤的。
+步骤的环境变量按下表设置。左边四个是 `hue-init` 读的（ohpcd-hue `docs/how-it-works.zh-CN.md:117-121`），其余是给步骤的。
 
 | 变量 | 取值 | 说明 |
 |---|---|---|
 | `HUE_IMAGE_ROOT` | 部署记录里的镜像目录 | |
 | `HUE_JOB_HOME` | 作业目录下的 `.home` | Runner 已经把作业的主目录放在这里（ohpcd-runner `docs/job-runtime.zh-CN.md:15`） |
 | `HUE_JOB_TMP` | 作业目录下的 `tmp` | 与 Runner 给作业的临时目录是同一个 |
-| `HUE_HOME_REAL` | 设备上真实的主目录 | 与 PolarisTerm 现在的做法一致（polaristerm `src/main/hue.ts:785`）。以它开头的路径，除了 `usr/local` 和 `.hue` 之外都不翻译（ohpcd-hue `docs/how-it-works.zh-CN.md:87-89`），作业看得到主目录，这是 C-1 的后果之一 |
+| `HUE_HOME_REAL` | 设备上真实的主目录 | 与 PolarisTerm 现在的做法一致（polaristerm `src/main/hue.ts:785`）。以它开头的路径，除了 `usr/local` 和 `.hue` 之外都不翻译（ohpcd-hue `docs/how-it-works.zh-CN.md:89-91`），作业看得到主目录，这是 C-1 的后果之一 |
 | `HOME` | 作业目录下的 `.home` | |
 | `TMPDIR` | 作业目录下的 `tmp` | |
 | `PATH` | 镜像声明的 `PATH`，后面接 `/bin:/usr/bin`；不含 `/system/bin` | 与 PolarisTerm 现在的做法一致（polaristerm `src/main/hue.ts:789-793`）。鸿蒙构建的 Runner 缺省的 `PATH` 里有 `/system/bin`（ohpcd-runner `internal/config/defaults_ohos.go:16`），在 HUE 环境里的步骤要换成这一行的值 |
 | 镜像配置里的环境变量、环境描述的 `env` | 镜像配置里声明的环境变量，再叠上环境描述 `env` 里的变量；同名以环境描述为准 | 都不能覆盖本表里其余几行的变量（第 4.1 节）。合并的完整结果记在部署记录的 `env` 里 |
 | `HUE_TRACE_DEBUG` | 不设置 | 打开后每改写一个路径都向标准错误打印一行，会淹没日志（polaristerm `src/main/hue.ts:786-788`） |
 
-作业目录里由启动方建立四个子目录：`.home`、`tmp`、工作目录，以及 `.home/.hue-upper`（`hue-init` 的上层目录，ohpcd-hue `docs/how-it-works.zh-CN.md:82`）。方式二里由 Runner 建立，方式一里由引擎建立。
+作业目录里由启动方建立四个子目录：`.home`、`tmp`、工作目录，以及 `.home/.hue-upper`（`hue-init` 的上层目录，ohpcd-hue `docs/how-it-works.zh-CN.md:84`）。方式二里由 Runner 建立，方式一里由引擎建立。
 
 两条限制要写进工作流的说明：
 
-- 步骤里写死的绝对路径，如果不是以真实主目录开头、也不在系统目录的白名单里，会被翻译进镜像目录（ohpcd-hue `docs/how-it-works.zh-CN.md:95`），在镜像里不存在时就找不到文件。工作目录、输出文件的位置都要用 Runner 给的变量，不写死路径。
+- 步骤里写死的绝对路径，如果不是以真实主目录开头、也不在系统目录的白名单里，会被翻译进镜像目录（ohpcd-hue `docs/how-it-works.zh-CN.md:97`），在镜像里不存在时就找不到文件。工作目录、输出文件的位置都要用 Runner 给的变量，不写死路径。
 - 步骤运行时自己下载的程序不能运行：它们没有签名（C-3）。需要的工具都要在镜像里。
 
 **seal 与 ptrace 的冲突怎样解决。** `hue-init` 靠 ptrace 工作，而工作目录后端给每个作业步骤装的系统调用过滤让 `ptrace` 返回 `EPERM`（C-6）。目标态里，HUE 环境里的步骤不经 seal 包装。这是本文放宽 Runner 现有保护的地方，所以写明三点：
@@ -372,7 +372,7 @@ ohpcd-ci 593fa51；ohpcd-kernel 3c0779f；平台门户 91678fc1；公司总体�
 
 - 引擎的存放处（`--store`）下分四个目录：`blobs/` 存核对通过的归档，按内容区分；`roots/` 存解包后的镜像目录，按镜像摘要区分，去掉写权限；`deployments/` 存部署记录，每个环境一个文件，文件名是环境的编号；`transfer/` 存下载中的临时文件。其中 `blobs/`、`roots/`、`transfer/` 三个名字沿用 PolarisTerm 现在的布局（ohpcd-hue `docs/requirements.zh-CN.md:109`），`deployments/` 是新增的。存放处的目录不存在时，部署操作创建它，查询操作按没有这个部署处理，清理操作按没有东西可删处理。
 - 部署和清理是写操作，开始时在存放处的根目录下取得互斥锁（锁文件 `lock`），结束时释放；同一时刻只有一个写操作，后到的等待前一个结束。锁用系统提供的文件锁，持有它的进程退出后锁自动释放，不靠锁文件是否存在来判断。查询和运行不取得这把互斥锁；运行操作给部署留的在用标记是另一回事（第 4.2.4 节）。
-- 部署、查询和运行三个操作都要用 `--hue-init <路径>` 指明工位上 `hue-init` 的位置。引擎每次都计算这个文件的 SHA-256，与部署记录（以及环境描述的 `runtime`）比较；部署操作另外用 `hue-init --version`（第 4.3 节）取得版本号。这个查询方式还没有实现，部署操作的实施排在它后面。路径由调用方从宿主那里得到（第 3.3 节）。
+- 部署、查询和运行三个操作都要用 `--hue-init <路径>` 指明工位上 `hue-init` 的位置。引擎每次都计算这个文件的 SHA-256，与部署记录（以及环境描述的 `runtime`）比较；部署操作另外用 `hue-init --version`（第 4.3 节）取得版本号。这个查询方式已经实现（ohpcd-hue `runtime/hue_init.c:357-361`），是接口版本 1 里的另一种用法。路径由调用方从宿主那里得到（第 3.3 节）。
 - 部署记录的文件读不出来或者内容不合法时，按没有这个部署处理：部署操作重新部署并重写记录，查询操作以退出码 4 结束，清理操作把它当作不存在。
 - 每个操作在标准输出上只写一个 JSON 对象，成功和失败都是。诊断信息写进标准错误，不写进标准输出。运行操作是例外：引擎在启动 `hue-init` 之前失败时，标准输出上写一个带 `error` 的 JSON 对象；启动之后，标准输出和标准错误都是程序的输出，引擎不再写任何东西。
 - 失败时输出里一定有 `error` 字段，值是一个对象，里面有 `code`（下表的退出码）和 `message`（说清楚原因的一行字）。运行操作在启动之前失败时，进程以 125 退出，而结果文件里 `error.code` 写明按下面的表属于哪一种失败（例如 4、6、7）。
@@ -490,9 +490,9 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 
 需求 REQ-16 规定 `hue-init` 的命令行、环境变量和退出码是宿主应用依赖的接口，改动时要更新文档并提前告知 PolarisTerm；路线第 5 步要求写出哪些改动需要提前告知（ohpcd-hue `docs/requirements.zh-CN.md:281`、`:412`）。Runner 使用 `hue-init` 之后，它也成为这个接口的使用者。本节是这项约定的草案。
 
-**接口版本 1 包含什么。** 就是现在文档里写的这些（ohpcd-hue `docs/architecture.zh-CN.md:257-265`、`docs/how-it-works.zh-CN.md:115-119`）：
+**接口版本 1 包含什么。** 就是现在文档里写的这些（ohpcd-hue `docs/architecture.zh-CN.md:258-266`、`docs/how-it-works.zh-CN.md:117-121`）：
 
-1. 命令行 `hue-init <命令> [参数…]`。
+1. 命令行 `hue-init <命令> [参数…]`。第一个参数是 `--version` 时是另一种用法，同属接口版本 1（现状架构 5.5 节、工作原理 2.1 节）：向标准输出打印一行 `hue-init runtime=<运行时的版本> interface=<接口的版本>`，以 0 退出，不读环境变量，不启动被跟踪的程序。
 2. 环境变量的名字和含义：`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`、`HUE_TRACE_DEBUG`。
 3. 退出码的约定：被跟踪程序的退出码；被信号终止时是 128 加信号编号；无法开始跟踪是 126；无法运行命令是 127；配置的值放不下是 1。
 4. 使用者明确依赖的转换规则：`/bin`、`/usr/bin`、`/usr/local/` 翻译进镜像；`/root` 翻译到作业的主目录；`/tmp` 翻译到作业的临时目录。
@@ -509,11 +509,11 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 
 - 运行时的版本号和 SHA-256 已经由宿主按「版本 + SHA-256」记录和核对（C-8），所以运行时的任何改动都不会悄悄到达使用者：使用者升级取用记录时才得到新版本。这是现有的保障，接口版本约定建立在它上面。
 - 接口版本是一个整数，现在是 1，写在工作原理文档和现状架构文档里。变更记录里每一条涉及 `hue-init` 接口的改动都标明属于上面三类中的哪一类。
-- 建议增加一个查询方式：`hue-init --version` 打印一行「运行时的版本、接口的版本」，以 0 退出。部署操作靠它取得部署记录里的 `runtime.version`（第 4.2.1 节），所以它不再只是方便排错；使用者核对运行时仍然以 SHA-256 为准。这需要改运行时的程序，排进运行时的改动里（现状架构 8.7 节第 4 项）。
+- 查询版本的方式已经实现：第一个参数是 `--version` 时，`hue-init` 向标准输出打印一行 `hue-init runtime=<运行时的版本> interface=<接口的版本>`（例如 `hue-init runtime=0.1.0 interface=1`），以 0 退出，不读环境变量，不启动被跟踪的程序（ohpcd-hue `runtime/hue_init.c:357-361`）。运行时的版本是仓库根目录 `VERSION` 文件的内容，构建时由 `scripts/build.sh` 编进程序；两个版本分别是 `runtime=` 和 `interface=` 后面到空格为止的文本，可以直接用文本匹配取出来。这是接口版本 1 上的兼容改动：第一个参数不是 `--version` 的命令行，行为与原来相同（变更记录的 Unreleased 一节）。部署操作靠它取得部署记录里的 `runtime.version`（第 4.2.1 节），所以它不只是方便排错；使用者核对运行时仍然以 SHA-256 为准。
 
 ### 4.4 契约与「引擎逻辑迁入本仓库并做成什么形态」的关系
 
-需求文档 8.1 节列了三个选项：不迁；迁入并做成独立的引擎程序；迁入并做成 PolarisTerm 引用的代码库。形态没有定（ohpcd-hue `docs/requirements.zh-CN.md:430-439`）。它决定的是引擎由谁来实现、怎样到达工位；本文的契约里有一部分与它无关，现在就可以定，另一部分要等它。
+需求文档 8.1 节列了三个选项：不迁；迁入并做成独立的引擎程序；迁入并做成 PolarisTerm 引用的代码库。形态没有定（ohpcd-hue `docs/requirements.zh-CN.md:432-441`）。它决定的是引擎由谁来实现、怎样到达工位；本文的契约里有一部分与它无关，现在就可以定，另一部分要等它。
 
 | 契约的部分 | 与形态的关系 | 现在能不能定 |
 |---|---|---|
@@ -555,18 +555,19 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 
 #### 5.2.1 HUE 包装的步骤需要 ptrace，而作业步骤经 seal 包装
 
-背景：seal 在每个作业步骤里设置 `PR_SET_NO_NEW_PRIVS` 并安装 seccomp 过滤器，让 `ptrace`、`process_vm_readv`、`process_vm_writev`、`pidfd_getfd` 返回 `EPERM`；过滤器随 `exec` 继承（ohpcd-runner `docs/architecture.zh-CN.md:163-165`）。`hue-init` 启动时调用 `PTRACE_TRACEME`，失败就以 126 退出（ohpcd-hue `runtime/hue_init.c:352-356`）。所以经 seal 包装的步骤里 `hue-init` 不能工作。
+背景：seal 在每个作业步骤里设置 `PR_SET_NO_NEW_PRIVS` 并安装 seccomp 过滤器，让 `ptrace`、`process_vm_readv`、`process_vm_writev`、`pidfd_getfd` 返回 `EPERM`；过滤器随 `exec` 继承（ohpcd-runner `docs/architecture.zh-CN.md:163-165`）。`hue-init` 启动时调用 `PTRACE_TRACEME`，失败就以 126 退出（ohpcd-hue `runtime/hue_init.c:367-371`）。所以经 seal 包装的步骤里 `hue-init` 不能工作。
 
 | 候选 | 做法 | 改动范围 | 风险 | 对现有安全措施的影响 |
 |---|---|---|---|---|
-| A 只对 HUE 环境里的步骤不装 seal | Runner 的接入点（第 5.2.2 节）对经 `hue-init` 运行的步骤不装过滤器，其余步骤照旧 | Runner：改一处启动步骤的逻辑和 `RunSpec.NoSeal` 的使用规则 | 这些步骤里的程序可以 `ptrace` 同一个用户的其他进程。Runner 自己不受影响：它把自己设成不可转储（ohpcd-runner `docs/architecture.zh-CN.md:166`）。受影响的是同一个用户下其他可被跟踪的进程，例如保管登记身份的 PolarisTerm 主进程 | 只对这一类步骤去掉四个系统调用的拦截；其余保护不变 |
-| B 整台工位关闭 seal | 设置 `OHPCD_RUNNER_NO_SEAL=1`（ohpcd-runner `docs/architecture.zh-CN.md:165`） | 不改程序 | 这台工位上所有作业的所有步骤都失去拦截；任何作业都能 `ptrace` 同一个用户的其他进程 | 去掉整台工位的保护 |
-| C 在 A 的基础上，由 `hue-init` 给被跟踪的程序装同样的过滤器 | `hue-init` 的子进程在 `PTRACE_TRACEME` 之前设置 `PR_SET_NO_NEW_PRIVS` 并安装与 seal 相同的四个调用的过滤；`hue-init` 自己不受过滤，仍然能跟踪 | 本仓库：改 `runtime/hue_init.c`，构建、签名、发布新版本；Runner 同 A | 新机制，在设备上没有试过：鸿蒙上应用进程能不能安装 seccomp 过滤器没有验证；装不上时要有明确的失败方式。镜像里要用调试器的步骤不能运行 | 被跟踪的程序不能 `ptrace` 任何进程，与现在的作业步骤相同；`hue-init` 是唯一能 `ptrace` 的进程 |
-| D 在 A 的基础上，只在 `hue-init` 的 SHA-256 与登记的一致时不装 seal | Runner 启动 `hue-init` 之前核对它的 SHA-256（PolarisTerm 交给它的，第 3.3 节），不符就拒绝运行 | Runner：加一项核对 | 核对的依据要由宿主可靠地交给 Runner；只保证能 `ptrace` 的是这一份 `hue-init`，不限制它跟踪的程序做什么 | 与 A 相同，另外保证只有登记过的 `hue-init` 能在不装 seal 的步骤里运行 |
+| A 只对 HUE 环境里的步骤不装 seal，并且只在 `hue-init` 的 SHA-256 与登记的一致时才这样 | Runner 的接入点（第 5.2.2 节）对经 `hue-init` 运行的步骤不装过滤器，其余步骤照旧；Runner 启动 `hue-init` 之前核对它的 SHA-256（PolarisTerm 交给它的，第 3.3 节），不符就拒绝运行 | Runner：改一处启动步骤的逻辑和 `RunSpec.NoSeal` 的使用规则；加一项核对 | 这些步骤里的程序可以 `ptrace` 同一个用户的其他进程。Runner 自己不受影响：它把自己设成不可转储（ohpcd-runner `docs/architecture.zh-CN.md:166`）。受影响的是同一个用户下其他可被跟踪的进程，例如保管登记身份的 PolarisTerm 主进程。核对的依据要由宿主可靠地交给 Runner；只保证能 `ptrace` 的是这一份 `hue-init`，不限制它跟踪的程序做什么 | 只对这一类步骤去掉四个系统调用的拦截；其余保护不变；另外保证只有登记过的 `hue-init` 能在不装 seal 的步骤里运行 |
+| B 在 A 的基础上，由 `hue-init` 给被跟踪的程序装同样的过滤器 | `hue-init` 的子进程在 `PTRACE_TRACEME` 之前设置 `PR_SET_NO_NEW_PRIVS` 并安装与 seal 相同的四个调用的过滤；`hue-init` 自己不受过滤，仍然能跟踪 | 本仓库：改 `runtime/hue_init.c`，构建、签名、发布新版本；Runner 同 A | 新机制，在设备上没有试过：鸿蒙上应用进程能不能安装 seccomp 过滤器没有验证；装不上时要有明确的失败方式。镜像里要用调试器的步骤不能运行 | 被跟踪的程序不能 `ptrace` 任何进程，与现在的作业步骤相同；`hue-init` 是唯一能 `ptrace` 的进程 |
+| C 整台工位关闭 seal | 设置 `OHPCD_RUNNER_NO_SEAL=1`（ohpcd-runner `docs/architecture.zh-CN.md:165`） | 不改程序 | 这台工位上所有作业的所有步骤都失去拦截；任何作业都能 `ptrace` 同一个用户的其他进程 | 去掉整台工位的保护 |
 
-补充（PolarisTerm 线的答复，ca81710）：内嵌的 Runner 可用时，PolarisTerm 的主进程会把自己设成不可转储（`src/main/runner-host.ts:585`，调用 `src/main/runner-keystore.ts:192`）。这是 A 和 D 之外对「保管登记身份的主进程」的另一层保护；它在鸿蒙设备上是否生效没有验证（第 8 节）。
+候选的字母与需求文档 8.14 节（D14）相同。那一节还有一项「交给总架构师会同 Runner 产品线决定」，它不是候选办法，这里不编字母。
 
-建议：目标是 A 加 D，并且在设备上验证之后加上 C，把被跟踪的程序的拦截补回来。B 只适合在验证阶段使用，不作为目标态。Runner 把自己设成不可转储这一条，是 A 和 D 成立的前提，它要在鸿蒙设备上验证（第 8 节）。
+补充（PolarisTerm 线的答复，ca81710）：内嵌的 Runner 可用时，PolarisTerm 的主进程会把自己设成不可转储（`src/main/runner-host.ts:585`，调用 `src/main/runner-keystore.ts:192`）。这是 A 之外对「保管登记身份的主进程」的另一层保护；它在鸿蒙设备上是否生效没有验证（第 8 节）。
+
+建议：目标是 A，并且在设备上验证之后加上 B，把被跟踪的程序的拦截补回来。C 只适合在验证阶段使用，不作为目标态。Runner 把自己设成不可转储这一条，是 A 成立的前提，它要在鸿蒙设备上验证（第 8 节）。
 
 #### 5.2.2 接入的位置
 
@@ -577,7 +578,7 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 | A 新的隔离后端 | 实现一个 HUE 隔离后端：准备任务目录时部署，运行时经 `hue-init` 包装，清理时删除；级别如实申报 `degraded`；证据里带部署记录 | Runner：新增一个后端；另外要定同一个工位上不用 HUE 的作业怎样运行（按任务选择后端，或者整台工位只用 HUE） | 后端在 Runner 启动时选定（ohpcd-runner `docs/architecture.zh-CN.md:278`），按任务选择要改选法；HUE 后端运行步骤时不装 seal（第 5.2.1 节） | 两处任务来源共用后端（ohpcd-runner `docs/architecture.zh-CN.md:77`），GitHub 来源不需要另外接入 |
 | B 作业前后的准备和清理钩子 | `ci.actions` 执行器在作业的第一步之前调用部署，在最后一步之后调用清理；作业里的步骤经 `hue-init` 运行 | Runner：新增钩子机制，以及怎样告诉执行器这个作业要用 HUE 环境（工作流里的一个键，或者任务的一个字段） | 新机制；钩子的配置怎样写进工作流，要和持续集成线一起定 | 只有用 HUE 环境的作业受影响；其余作业不变 |
 | C 外部执行器 | 用 `--executor 类型=命令行` 接入一个外部执行器，由它部署并运行 | 不改 Runner；要写外部执行器程序 | 外部执行器只有 `run` 有这个参数，`github run` 没有（ohpcd-runner `cmd/ohpcd-runner/main.go:274`；`github_run.go:66-94`）；它按整件任务执行，不是 `ci.actions` 作业里的一个步骤（`docs/architecture.zh-CN.md:280`），所以工作流不能照常写步骤 | 外部执行器本来就经 `c.Backend.Run` 运行、不装 seal（`internal/executor/external.go:133`），并且拿到完整的工位令牌（`internal/executor/executor.go:253-256`）；与 GitHub Actions 的步骤不对应 |
-| D 工作流自己编排，同时关闭整台工位的 seal | 不改 Runner 的执行路径：工作流的第一步调用部署命令，各步骤用自定义的 `shell` 写法经包装程序运行，最后一步调用清理命令 | 工作流和包装程序；Runner 不改执行路径，但这类步骤仍然经 seal 包装，所以 D 必须与第 5.2.1 节的 B（整台工位关闭 seal）同时采用 | 环境描述的引用、失败的处理都要在工作流里写；清理一步被跳过时留下作业目录；关闭 seal 的影响见第 5.2.1 节 | 整台工位失去 seal 的保护 |
+| D 工作流自己编排，同时关闭整台工位的 seal | 不改 Runner 的执行路径：工作流的第一步调用部署命令，各步骤用自定义的 `shell` 写法经包装程序运行，最后一步调用清理命令 | 工作流和包装程序；Runner 不改执行路径，但这类步骤仍然经 seal 包装，所以 D 必须与第 5.2.1 节的 C（整台工位关闭 seal）同时采用 | 环境描述的引用、失败的处理都要在工作流里写；清理一步被跳过时留下作业目录；关闭 seal 的影响见第 5.2.1 节 | 整台工位失去 seal 的保护 |
 
 候选的字母与需求文档 8.15 节（D15）相同。那一节还有一项「交给总架构师会同 Runner 产品线决定」，它不是候选办法，这里不编字母。
 
@@ -724,7 +725,7 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 |---|---|---|
 | 镜像 | 环境描述必须带摘要；部署时核对取到的内容，计算并记录镜像目录内容的摘要；镜像目录去掉写权限；查询操作可以重新计算 | 第 3.4、4.1、4.2 节 |
 | 镜像里的可执行文件 | 由制作镜像的人用用户证书签名；引擎不检查签名，系统在运行它们时检查，没有签名的不能运行 | ohpcd-hue `docs/image-spec.zh-CN.md:9-10`；ohpcd-runner `docs/known-limitations.zh-CN.md:53` |
-| `hue-init` | 构建时签名（REQ-10）；宿主按「版本 + SHA-256」取用（C-8）；环境描述可以要求确定的版本（第 4.1 节的 `runtime` 字段）。核对 SHA-256 的有两方：引擎在部署、查询和运行操作里每次计算它的 SHA-256，与部署记录和环境描述比较（第 4.2 节）；Runner 在不装 seal 的步骤里直接启动它之前，核对它与部署记录一致（第 5.2.1 节的 D）。PolarisTerm 提取 `hue-init` 时只按大小和 MD5 比较安装包里的文件与已提取的文件（ca81710 `src/main/hue.ts:1461-1466`），不对照登记的 SHA-256，不算核对，契约不依赖它 | ohpcd-hue `docs/requirements.zh-CN.md:242-244` |
+| `hue-init` | 构建时签名（REQ-10）；宿主按「版本 + SHA-256」取用（C-8）；环境描述可以要求确定的版本（第 4.1 节的 `runtime` 字段）。核对 SHA-256 的有两方：引擎在部署、查询和运行操作里每次计算它的 SHA-256，与部署记录和环境描述比较（第 4.2 节）；Runner 在不装 seal 的步骤里直接启动它之前，核对它与部署记录一致（第 5.2.1 节的 A）。PolarisTerm 提取 `hue-init` 时只按大小和 MD5 比较安装包里的文件与已提取的文件（ca81710 `src/main/hue.ts:1461-1466`），不对照登记的 SHA-256，不算核对，契约不依赖它 | ohpcd-hue `docs/requirements.zh-CN.md:242-244` |
 | 引擎（如果做成独立的程序） | 与 `hue-init` 相同：构建、签名、按「版本 + SHA-256」取用 | 第 4.4 节 |
 
 没有解决的一件事：镜像里的可执行文件用「用户证书」签名。如果这种证书与某一台设备或某一位开发者绑定，用一个人签名的镜像就不能在别的设备上运行，「任何一台合格的工位上部署出的内容相同」就做不到。这一点没有核实，列在第 8 节和第 9 节。
@@ -733,10 +734,10 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 
 1. 本文没有构建，也没有在设备上运行：描述的流程、操作和字段都没有实施，第 3 节到第 7 节里标为「目标态」的内容都没有验证过。
 2. 由 Runner 进程启动的 `hue-init` 能不能跟踪它启动的程序。现在 `hue-init` 由 PolarisTerm 的主进程启动（polaristerm `src/main/hue.ts:807`），从主进程的子进程启动时，系统对调试和跟踪的限制是否相同，没有验证。这是整个流程最关键的前提。
-3. Runner 把自己设成不可转储（`PR_SET_DUMPABLE` 为 0）在鸿蒙设备上是否生效。代码按 Linux 写（ohpcd-runner `internal/seal/hide_linux.go:34-35`；`cmd/ohpcd-runner/github_run.go:200-221`）；第 5.2.1 节的 A 和 D 以它为前提。
+3. Runner 把自己设成不可转储（`PR_SET_DUMPABLE` 为 0）在鸿蒙设备上是否生效。代码按 Linux 写（ohpcd-runner `internal/seal/hide_linux.go:34-35`；`cmd/ohpcd-runner/github_run.go:200-221`）；第 5.2.1 节的 A 以它为前提。
 4. Runner 的 seal 在鸿蒙工位上是否真的装上。文档写着装不上时这一步不过滤、照原方式重新启动（ohpcd-runner `docs/architecture.zh-CN.md:165`）；如果鸿蒙上本来就装不上，冲突的表现会与本文写的不同。
 5. 保管登记身份的 PolarisTerm 主进程能不能被同一个用户的进程跟踪。不装 seal 的步骤里，程序可能 `ptrace` 它。内嵌的 Runner 可用时，PolarisTerm 的主进程会把自己设成不可转储（PolarisTerm 线的答复，ca81710 `src/main/runner-host.ts:585`，调用 `src/main/runner-keystore.ts:192`）；这是不是在鸿蒙设备上生效，没有验证。
-6. 鸿蒙上应用进程能不能给自己安装 seccomp 过滤器（第 5.2.1 节的 C 的前提）。
+6. 鸿蒙上应用进程能不能给自己安装 seccomp 过滤器（第 5.2.1 节的 B 的前提）。
 7. 用用户证书签名的可执行文件能不能在另一台设备上运行（第 7.3 节）。
 8. PolarisTerm 下载镜像时哪些情形没有摘要可核对。按代码阅读（ca81710）：下载函数只在给了摘要时才比较（polaristerm `src/main/hue.ts:362-382`），层文件仍按摘要核对（`:541`）；通用制品仓这条路上，清单条目带了 `sha256` 时，调用方在下载以后核对（`:427-433`），条目没有带时不核对；直接写网址下载时没有摘要可核对（`:461-462`）。制品仓的模式文件要求每个版本条目带 `sha256`（制品线的答复），所以制品仓这条路上实际会出现的是「条目带摘要、下载后核对」。契约要求「镜像必须带摘要」，理由之一就是没有摘要的来源没有办法核对（第 4.1 节）。这些都没有运行验证。
 9. 通用制品仓里现在有没有 `image` 类的条目：制品线 2026-12-30 01:38 到 01:40 从它的机器上不带凭据读取，清单里 73 个包，`image` 类 0 个；取清单和制品文件不需要认证（制品线的答复）。鸿蒙工位和持续集成的运行环境能不能连上它，没有验证；将来有了 `image` 类的条目，条目的实际内容是什么，也还没有核对。
@@ -756,7 +757,7 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 ### 9.1 HUE 环境里的步骤不装 seal 时，怎样补回对作业进程的保护
 
 - **背景。** `hue-init` 需要 ptrace，作业步骤的系统调用过滤让 `ptrace` 返回 `EPERM`，两者不能同时成立（第 5.2.1 节）。Runner 把自己设成不可转储，作业进程读不到 Runner 的内存；但同一个用户下的其他进程可能被跟踪。
-- **选项。** （1）只对 HUE 环境里的步骤不装 seal，并且只在 `hue-init` 的 SHA-256 与登记的一致时才这样（第 5.2.1 节的 A 加 D）。（2）在（1）的基础上，让 `hue-init` 给被跟踪的程序装同样的过滤器（C），先在设备上验证。（3）整台工位关闭 seal（B）。
+- **选项。** （1）只对 HUE 环境里的步骤不装 seal，并且只在 `hue-init` 的 SHA-256 与登记的一致时才这样（第 5.2.1 节的 A）。（2）在（1）的基础上，让 `hue-init` 给被跟踪的程序装同样的过滤器（B），先在设备上验证。（3）整台工位关闭 seal（C）。（4）交给总架构师会同 Runner 产品线决定（需求文档 8.14 节的选项 4，它不是候选办法）。
 - **建议。** 先按（1）实施，同时在设备上验证第 8 节第 2 到 6 项；验证通过后做（2）。（3）不作为目标态。
 - **拖着不决定的影响。** HUE 环境里的步骤无法运行，整条流程不能开始。
 - **对应的章节。** 第 3.5 节、第 5.2.1 节。与需求文档 8.5 节（HUE 是否作为安全边界）有关，但不是同一件事。
