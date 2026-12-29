@@ -2,7 +2,7 @@
 
 [English](architecture.md) | [简体中文](architecture.zh-CN.md)
 
-This document describes what ohpcd-hue is today: what it consists of, how it runs, what it agrees on with the PolarisTerm terminal, where its documents and its code disagree, its known limits, and how it could evolve. It comes from a read-only review: nothing was built and nothing was run on a device. Versions used as the basis: commit `5b07126` of this repository (version 0.1.0); commit `7559a50` of the local copy of PolarisTerm (written below as `polaristerm/…`); the decision records of the company-wide architecture repository. Review date: 2026-12-29. Line numbers refer to these commits. The things that were not verified are collected in section 10.
+This document describes what ohpcd-hue is today: what it consists of, how it runs, what it agrees on with the PolarisTerm terminal, where its documents and its code disagree, its known limits, and how it could evolve. It comes from a read-only review: nothing was built and nothing was run on a device. Versions used as the basis: commit `8ee8462` of this repository (version 0.1.0; the first review was based on `5b07126`, since then the path translation part was split into `runtime/hue_path.c` and the seven fixes of batch 1 of the fix plan were merged, and the line numbers and the truth tables of section 3 of this document were updated to `8ee8462`); commit `7559a50` of the local copy of PolarisTerm (written below as `polaristerm/…`); the decision records of the company-wide architecture repository. Review date: 2026-12-29. Line numbers refer to these commits. The things that were not verified are collected in section 10.
 
 ## 1. What it is, and what it is not
 
@@ -11,7 +11,7 @@ This document describes what ohpcd-hue is today: what it consists of, how it run
 | Part | Artifact | What it does | Basis |
 |---|---|---|---|
 | Path-translation tracer | `hue-init`, an executable | Starts a program as `hue-init <command> [args...]`, traces it and its child processes with ptrace, and rewrites path arguments when a system call is entered | `runtime/hue_init.c:1-13` |
-| Shim | `libhueshim.so`, a shared library | Interposes 26 libc functions in the `LD_PRELOAD` way | `runtime/hue_shim.c:1-4`, `docs/how-it-works.zh-CN.md:172-182` |
+| Shim | `libhueshim.so`, a shared library | Interposes 26 libc functions in the `LD_PRELOAD` way | `runtime/hue_shim.c:1-4`, `docs/how-it-works.zh-CN.md:175-185` |
 
 `runtime/` holds three C source files and one header file: `hue_init.c` is the ptrace tracing part; `hue_path.c` and `hue_path.h` are the path translation part (reading the configuration, `translate_path`, `reverse_translate`), which is linked into `hue-init` together with `hue_init.c`; `hue_shim.c` is the shim.
 
@@ -22,9 +22,9 @@ Besides these, the repository holds the build, check and signing script `scripts
 **What it is not.**
 
 - Not the management part of a container engine: the image registry, building, the job list and resource monitoring are not in this repository (`polaristerm/src/main/hue.ts:1-12`, `polaristerm/src/preload/index.ts:128-147`).
-- Not a command-line tool: `hue-init` has a single form of use and no subcommands (`runtime/hue_init.c:13`, `386-390`).
+- Not a command-line tool: `hue-init` has a single form of use and no subcommands (`runtime/hue_init.c:13`, `264-267`).
 - Not a security boundary: it does not change the identity or privileges of a process and has no namespaces, mount points or chroot; several system directories and the real home directory are handed to the kernel under their original paths (section 7.3). The documentation of PolarisTerm also states that "the HUE environment runs with the application's own privileges" (`polaristerm/docs/security.zh-CN.md:108`).
-- AArch64 only: the code uses `struct user_pt_regs` and `asm/ptrace.h` (`runtime/hue_init.c:45`, `55`, `248-250`), and its system call numbers are the AArch64 ones (`runtime/hue_init.c:78-92`).
+- AArch64 only: the code uses `struct user_pt_regs` and `asm/ptrace.h` (`runtime/hue_init.c:45`, `55`, `216`, `255`), and its system call numbers are the AArch64 ones (`runtime/hue_init.c:80-93`).
 - Not compiled in continuous integration: CI only checks the script syntax, the usage output and the scan (`.github/workflows/ci.yml:17-22`).
 
 **Relation to the other ohpcd repositories.** There is no code relationship with ohpcd-runner: HUE does not occur in its tracked files. ohpcd-artifacts and ohpcd-platform do refer to HUE: the artifact manifest has an `image` category (described as "HUE images") and its version entries carry a `hue_meta` field; when the engine of PolarisTerm pulls an image from the artifact repository it reads the shell and the environment variables from `hue_meta` (`polaristerm/src/main/hue.ts:390`, `432-438`). These two are conventions of the artifact manifest, not calls into the code of this repository (the search is described in section 10, item 12).
@@ -33,12 +33,12 @@ Besides these, the repository holds the build, check and signing script `scripts
 
 ### 2.1 How hue-init starts
 
-<!-- Start-up and trace options: runtime/hue_init.c (main, lines 386-420). -->
-1. Without a command it prints the usage and exits with code 1 (`runtime/hue_init.c:387-390`).
-2. It reads the environment variables, each once (section 2.6; `runtime/hue_init.c:102-114`, `391`).
-3. It calls `fork`. When that fails the exit code is 1 (`runtime/hue_init.c:393-394`).
-4. The child calls `PTRACE_TRACEME` (exit code 126 when it fails), sends itself `SIGSTOP`, then runs the command with `execvp` (exit code 127 when that fails) (`runtime/hue_init.c:396-406`). The child inherits the environment of the parent.
-5. The parent waits for the first stop of the child, sets the trace options and resumes the child with `PTRACE_SYSCALL` (`runtime/hue_init.c:408-420`).
+<!-- Start-up and trace options: runtime/hue_init.c (main, lines 263-297). -->
+1. Without a command it prints the usage and exits with code 1 (`runtime/hue_init.c:264-267`).
+2. It reads the environment variables, each once (section 2.6; `runtime/hue_path.c:25-39`, `runtime/hue_init.c:268`).
+3. It calls `fork`. When that fails the exit code is 1 (`runtime/hue_init.c:270-271`).
+4. The child calls `PTRACE_TRACEME` (exit code 126 when it fails), sends itself `SIGSTOP`, then runs the command with `execvp` (exit code 127 when that fails) (`runtime/hue_init.c:273-283`). The child inherits the environment of the parent.
+5. The parent waits for the first stop of the child, sets the trace options and resumes the child with `PTRACE_SYSCALL` (`runtime/hue_init.c:285-297`).
 
 | Option | Effect |
 |---|---|
@@ -51,143 +51,149 @@ Besides these, the repository holds the build, check and signing script `scripts
 
 ### 2.2 The trace loop and signal handling
 
-The parent loops over `waitpid(-1, …, __WALL)` and resumes the stopped traced process with `PTRACE_SYSCALL` after each stop; the loop ends when no traced process is left (`runtime/hue_init.c:423-428`, `484`). When the first child exits or is killed by a signal, the loop ends and the other traced processes are no longer waited for (`runtime/hue_init.c:430-439`).
+The parent loops over `waitpid(-1, …, __WALL)` and resumes the stopped traced process with `PTRACE_SYSCALL` after each stop; the loop ends when no traced process is left (`runtime/hue_init.c:300-305`, `361`). When the first child exits or is killed by a signal, the loop ends and the other traced processes are no longer waited for (`runtime/hue_init.c:307-316`).
 
-<!-- Signal handling: runtime/hue_init.c, lines 442-484. -->
+<!-- Signal handling: runtime/hue_init.c, lines 319-361. -->
 | Signal at the stop | Handling | Basis |
 |---|---|---|
-| `SIGTRAP` plus `0x80` (a system call stop) | Handled as in section 2.3 | `runtime/hue_init.c:446-471` |
-| `SIGTRAP` (events such as executing a new program, exiting, `fork` and `clone`, and breakpoints) | Discarded, not forwarded | `runtime/hue_init.c:472-476` |
-| `SIGSTOP`, `SIGTSTP`, `SIGTTIN`, `SIGTTOU` | Discarded, not forwarded | `runtime/hue_init.c:477-479` |
-| Any other signal | Forwarded to the traced process | `runtime/hue_init.c:480-484` |
+| `SIGTRAP` plus `0x80` (a system call stop) | Handled as in section 2.3 | `runtime/hue_init.c:323-348` |
+| `SIGTRAP` (events such as executing a new program, exiting, `fork` and `clone`, and breakpoints) | Discarded, not forwarded | `runtime/hue_init.c:349-353` |
+| `SIGSTOP`, `SIGTSTP`, `SIGTTIN`, `SIGTTOU` | Discarded, not forwarded | `runtime/hue_init.c:354-356` |
+| Any other signal | Forwarded to the traced process | `runtime/hue_init.c:357-361` |
 
-`hue-init` does not handle signals itself: a terminating signal ends it the way the system handles it by default, and `PTRACE_O_EXITKILL` then ends the traced processes with it (`runtime/hue_init.c:412-418`). When a job times out, PolarisTerm sends `SIGKILL` to the process group, and `hue-init` is the leader of that group (`polaristerm/src/main/hue.ts:787`, `823-826`).
+`hue-init` does not handle signals itself: a terminating signal ends it the way the system handles it by default, and `PTRACE_O_EXITKILL` then ends the traced processes with it (`runtime/hue_init.c:289-295`). When a job times out, PolarisTerm sends `SIGKILL` to the process group, and `hue-init` is the leader of that group (`polaristerm/src/main/hue.ts:787`, `823-826`).
 
 ### 2.3 Telling an entry from a return
 
-At every system call stop the code first asks `PTRACE_GET_SYSCALL_INFO` for information about the system call: when it reports an entry, the path arguments are handled; otherwise the return of `getcwd` is handled and a toggle table decides whether to treat the stop as an entry (`runtime/hue_init.c:446-470`, `docs/how-it-works.zh-CN.md:64`).
+At every system call stop the code first asks `PTRACE_GET_SYSCALL_INFO` for information about the system call: when it reports an entry, the path arguments are handled; otherwise the return of `getcwd` is handled and a toggle table decides whether to treat the stop as an entry (`runtime/hue_init.c:323-347`, `docs/how-it-works.zh-CN.md:64`).
 
 Reading the code, this call disagrees with the manual in two places. The basis is the description of `PTRACE_GET_SYSCALL_INFO` in the `ptrace(2)` manual on the review machine: the result is written into the structure the `data` argument points to, `addr` is its size, and the return value is the number of bytes the kernel can write.
 
-- What is passed as `data` is the address of `iov`, not of `info`; `iov` is 16 bytes and the kernel writes more than 16 bytes at a time (`runtime/hue_init.c:450-451`).
-- Success is tested with a return value of 0, while the manual says that on success the return value is the number of bytes that can be written (`runtime/hue_init.c:451`).
+- What is passed as `data` is the address of `iov`, not of `info`; `iov` is 16 bytes and the kernel writes more than 16 bytes at a time (`runtime/hue_init.c:327-328`).
+- Success is tested with a return value of 0, while the manual says that on success the return value is the number of bytes that can be written (`runtime/hue_init.c:328`).
 
-It follows that the toggle table is what actually does the work: the first stop of each process ID is treated as an entry, and entry and return alternate after that (`runtime/hue_init.c:273-287`). The toggle table holds at most 64 process IDs (`runtime/hue_init.c:274`). This inference was not verified on a device (section 10, item 2).
+It follows that the toggle table is what actually does the work: the first stop of each process ID is treated as an entry, and entry and return alternate after that (`runtime/hue_init.c:173-182`). The toggle table holds at most 64 process IDs (`runtime/hue_init.c:172-173`). This inference was not verified on a device (section 10, item 2).
 
 ### 2.4 Exit codes
 
-<!-- Exit codes: runtime/hue_init.c (main, lines 386-439). -->
+<!-- Exit codes: runtime/hue_init.c (main, lines 263-316). -->
 | Exit code | When | Basis |
 |---|---|---|
-| 1 | No command given; `fork` failed | `runtime/hue_init.c:387-394` |
-| 126 | `PTRACE_TRACEME` failed in the child | `runtime/hue_init.c:397-400` |
-| 127 | `execvp` failed in the child | `runtime/hue_init.c:403-405` |
-| The exit code of the first child | The child exited normally | `runtime/hue_init.c:430-431` |
-| 128 plus the signal number | The child was killed by a signal | `runtime/hue_init.c:435-436` |
+| 1 | No command given; `fork` failed | `runtime/hue_init.c:264-271` |
+| 126 | `PTRACE_TRACEME` failed in the child | `runtime/hue_init.c:274-277` |
+| 127 | `execvp` failed in the child | `runtime/hue_init.c:280-282` |
+| The exit code of the first child | The child exited normally | `runtime/hue_init.c:307-308` |
+| 128 plus the signal number | The child was killed by a signal | `runtime/hue_init.c:312-313` |
 
 ### 2.5 How a path argument is rewritten
 
-- On an entry it reads the string the path argument points to; only paths that start with `/` are translated, relative paths are left alone (`runtime/hue_init.c:248-255`).
-- The translated path does not overwrite the original string. It is written to a scratch area on the stack of the traced process (stack pointer minus 64 KiB, rounded to a multiple of 8), and the argument register is then changed to the address of the scratch area (`runtime/hue_init.c:135-152`, `258-270`).
-- When the scratch area cannot be written, the original path is kept (`runtime/hue_init.c:258-259`).
-- On the entry of `getcwd` the buffer address is remembered; on its return the physical path in the buffer is translated back and the return value is rewritten. When the new path does not fit in the buffer, the physical path is kept (`runtime/hue_init.c:338-354`, `359`).
+- On an entry it reads the string the path argument points to; only paths that start with `/` are translated, relative paths are left alone (`runtime/hue_init.c:143-151`).
+- The translated path does not overwrite the original string. It is written to a scratch area on the stack of the traced process (stack pointer minus 64 KiB, rounded to a multiple of 8), and the argument register is then changed to the address of the scratch area (`runtime/hue_init.c:120-137`, `156-168`).
+- When the scratch area cannot be written, the original path is kept (`runtime/hue_init.c:156-157`).
+- When the path argument has no terminating null character within `PATH_MAX` (4096) bytes, or when the translated path does not fit in the buffer, the path is not rewritten and one line is printed on standard error (`runtime/hue_init.c:95-96`, `144-149`; `runtime/hue_path.c:41-59`).
+- On the entry of `getcwd` the buffer address is remembered; on its return the physical path in the buffer is translated back and the return value is rewritten. When the new path does not fit in the buffer, the physical path is kept (`runtime/hue_init.c:215-231`, `236`).
 
 ### 2.6 Environment variables
 
-<!-- Environment variables: runtime/hue_init.c (load_config, lines 102-114). -->
+<!-- Environment variables: runtime/hue_path.c (load_config, lines 25-39). -->
 | Variable | When not set | Purpose | Basis |
 |---|---|---|---|
-| `HUE_IMAGE_ROOT` | Empty, meaning there is no image | The root directory of the image; when it is empty, rules 7, 8 and 10 of section 3.1 do not apply | `runtime/hue_init.c:104-105`, `198`, `237` |
-| `HUE_JOB_HOME` | `/tmp/hue-job-home` | `/root` is translated here; its subdirectory `.hue-upper` is the upper directory | `runtime/hue_init.c:106-107`, `112`, `187-190` |
-| `HUE_JOB_TMP` | `/tmp/hue-job-tmp` | `/tmp` is translated here | `runtime/hue_init.c:108-109`, `193-196` |
-| `HUE_HOME_REAL` | `/storage/Users/currentUser` | The real home directory | `runtime/hue_init.c:110-111`, `162` |
-| `HUE_TRACE_DEBUG` | Off | When set, prints a line on standard error for every rewrite | `runtime/hue_init.c:113`, `261`, `353` |
+| `HUE_IMAGE_ROOT` | Empty, meaning there is no image | The root directory of the image; when it is empty, rule 2 of section 3.1 does not look for the same path in the image, and rules 3, 7, 8 and 10 do not apply | `runtime/hue_path.c:27-28`, `122`, `149`, `186` |
+| `HUE_JOB_HOME` | `/tmp/hue-job-home` | `/root` is translated here; its subdirectory `.hue-upper` is the upper directory | `runtime/hue_path.c:29-30`, `35`, `140-141` |
+| `HUE_JOB_TMP` | `/tmp/hue-job-tmp` | `/tmp` is translated here | `runtime/hue_path.c:31-32`, `145-146` |
+| `HUE_HOME_REAL` | `/storage/Users/currentUser` | The real home directory | `runtime/hue_path.c:33-34`, `112` |
+| `HUE_TRACE_DEBUG` | Off | Off when not set, empty or `0`; on for other values. When on, prints a line on standard error for every rewrite | `runtime/hue_path.c:36-38`; `runtime/hue_init.c:130`, `159`, `166`, `230` |
 
-A path longer than 4095 bytes is truncated before it is translated (`runtime/hue_init.c:117-131`, `251`).
+When the path argument has no terminating null character within `PATH_MAX` bytes, the path is not rewritten (`runtime/hue_init.c:95-96`, `144-149`); the same holds when the translated path does not fit in the buffer (`runtime/hue_path.c:41-59`). In both cases one line is printed on standard error, whether or not `HUE_TRACE_DEBUG` is on.
 
 ### 2.7 How the shim is loaded and what it does
 
-The shim is a shared library that is loaded into a process through `LD_PRELOAD`; a constructor reads the configuration when the library is loaded (`runtime/hue_shim.c:423`, `35-50`). It rewrites paths only when `HUE_SHIM_ON` is set and both `HUE_HOME_REAL` and `HUE_HOME_PRIV` are set (`runtime/hue_shim.c:36-49`). It interposes 26 libc functions (`scripts/build.sh:109-111`) and does three things: path mapping, an overlay of two directory layers, and merged directory listings (`docs/how-it-works.zh-CN.md:136-170`).
+The shim is a shared library that is loaded into a process through `LD_PRELOAD`; a constructor reads the configuration when the library is loaded (`runtime/hue_shim.c:423`, `35-50`). It rewrites paths only when `HUE_SHIM_ON` is set and both `HUE_HOME_REAL` and `HUE_HOME_PRIV` are set (`runtime/hue_shim.c:36-49`). It interposes 26 libc functions (`scripts/build.sh:109-111`) and does three things: path mapping, an overlay of two directory layers, and merged directory listings (`docs/how-it-works.zh-CN.md:139-173`).
 
 PolarisTerm does not use the shim when it runs jobs today: before running through `hue-init` it deletes `LD_PRELOAD` and `HUE_SHIM_ON` (`polaristerm/src/main/hue.ts:756-757`), and its documentation states that `libhueshim.so` takes no part (`polaristerm/docs/known-limitations.zh-CN.md:54`). The image specification also records that the dynamic linker on this platform ignores `LD_PRELOAD` (`docs/image-spec.zh-CN.md:13`). The shim is still compiled, checked and shipped (section 6, item 10).
 
 ### 2.8 The build script
 
-`scripts/build.sh` cross-compiles the two artifacts with the OpenHarmony SDK that comes with DevEco Studio (`scripts/build.sh:64-88`, `191-197`).
+`scripts/build.sh` cross-compiles the two artifacts with the OpenHarmony SDK that comes with DevEco Studio (`scripts/build.sh:64-106`, `190-202`).
 
-<!-- Compiler arguments: scripts/build.sh, lines 195, 270 and 271. -->
+<!-- Compiler arguments: scripts/build.sh, lines 200, 275 and 276. -->
 | Artifact | Source file | Compiler arguments | Basis |
 |---|---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c`, `runtime/hue_path.c` | `--target=aarch64-linux-ohos`, `--sysroot=<the SDK's sysroot>`, `-O2` | `scripts/build.sh:195`, `270` |
-| `dist/libhueshim.so` | `runtime/hue_shim.c` | The same, plus `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:271` |
+| `dist/hue-init` | `runtime/hue_init.c`, `runtime/hue_path.c` | `--target=aarch64-linux-ohos`, `--sysroot=<the SDK's sysroot>`, `-O2` | `scripts/build.sh:200`, `275` |
+| `dist/libhueshim.so` | `runtime/hue_shim.c` | The same, plus `-D__MUSL__ -O2 -fPIC -shared -ldl` | `scripts/build.sh:276` |
 
-The freshly compiled files are first checked in a temporary directory: the architecture is ELF64, little endian, AArch64; the program interpreter of `hue-init` is `/lib/ld-musl-aarch64.so.1`; they depend only on `libc.so`; `hue-init` exports no symbols of its own but keeps its symbol table, and `libhueshim.so` exports exactly the 26 shim functions (`scripts/build.sh:125-180`). Only files that pass are written to `dist/`, and `dist/SHA256SUMS` is written as well (`scripts/build.sh:272-290`).
+The freshly compiled files are first checked in a temporary directory: the architecture is ELF64, little endian, AArch64; the program interpreter of `hue-init` is `/lib/ld-musl-aarch64.so.1`; they depend only on `libc.so`; `hue-init` exports no symbols of its own but keeps its symbol table, and `libhueshim.so` exports exactly the 26 shim functions (`scripts/build.sh:125-188`). Only files that pass are written to `dist/`, and `dist/SHA256SUMS` is written as well (`scripts/build.sh:277-295`).
 
-`--sign` additionally signs `hue-init`; the signed file is `dist/hue-init.signed`. Self-signing is the default; certificate signing is used when the three certificate environment variables are given (`scripts/build.sh:199-253`, `276-279`). The `hue-init` in the application package is the signed one (`docs/build.zh-CN.md:62-65`).
+`--sign` additionally signs `hue-init`; the signed file is `dist/hue-init.signed`. Self-signing is the default; certificate signing is used when the three certificate environment variables are given (`scripts/build.sh:204-258`, `281-283`). The `hue-init` in the application package is the signed one (`docs/build.zh-CN.md:62-65`).
 
 ## 3. Truth tables of the path translation rules
 
 ### 3.1 translate_path
 
-`translate_path` applies its checks from top to bottom and stops at the first match (`runtime/hue_init.c:155-245`). The "Order" and "Condition" columns of the table below correspond row by row to the table in `docs/how-it-works.zh-CN.md:82-94`. `$IMAGE`, `$JOB_HOME`, `$JOB_TMP` and `$HOME_REAL` are the values of `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP` and `HUE_HOME_REAL`; the "upper directory" is `$JOB_HOME/.hue-upper` (`runtime/hue_init.c:112`).
+Before the rules are matched, `translate_path` normalises the path; it then applies its checks from top to bottom and stops at the first match (`runtime/hue_path.c:65-95`, `98-193`). The "Order", "Condition" and "Result" columns of the table below correspond row by row to the table in `docs/how-it-works.zh-CN.md:86-96`. "Basis" is a line number of `runtime/hue_path.c`; "Cases" are the IDs of the cases in `tests/test_hue_path.c`, run by `scripts/test_host.sh`, that cover the row. `$IMAGE`, `$JOB_HOME`, `$JOB_TMP` and `$HOME_REAL` are the values of `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP` and `HUE_HOME_REAL`; the "upper directory" is `$JOB_HOME/.hue-upper` (`runtime/hue_path.c:35`).
 
-| Order | Condition | Result | Basis (`runtime/hue_init.c`) |
+| Order | Condition | Result | Basis (`runtime/hue_path.c`) | Cases |
+|---|---|---|---|---|
+| 1 | The path does not start with `/` | Unchanged | 99-100 | T-01, N-01 |
+| 2 | The path starts with `$HOME_REAL`, and the rest starts with `/usr/local` | The same path in the upper directory, when it exists; otherwise, when `HUE_IMAGE_ROOT` is set, the same path under `$IMAGE`, when that exists; otherwise the path in the upper directory | 112-118, 122-126 | T-03 to T-06, E-03, E-13 |
+| 3 | The path starts with `$HOME_REAL`, the rest starts with `/.hue`, and `HUE_IMAGE_ROOT` is set | `$IMAGE` followed by the part after `/.hue` | 129-130 | T-07, E-03 |
+| 4 | The path starts with `$HOME_REAL`, any other case (including a rest that starts with `/.hue` when `HUE_IMAGE_ROOT` is empty) | Unchanged | 132-136 | T-08, E-04, E-12, E-21, E-26 |
+| 5 | The path is `/root` or starts with `/root/` | `$JOB_HOME` followed by the part after `/root` | 140-141 | T-09, E-01, E-10, E-16, E-25 |
+| 6 | The path is `/tmp` or starts with `/tmp/` | `$JOB_TMP` followed by the part after `/tmp` | 145-146 | T-10, E-01, E-10, E-24 |
+| 7 | `HUE_IMAGE_ROOT` is set and the path starts with `$IMAGE` | Unchanged | 149-155 | T-11, E-02, N-03 |
+| 8 | `HUE_IMAGE_ROOT` is set, and the path is `/bin` or `/usr/bin`, starts with `/bin/` or `/usr/bin/`, or starts with `/usr/local/` | `$IMAGE` followed by the path | 156-164 | T-12 to T-14, E-01, E-05, E-17 |
+| 9 | The path is one of the following, or starts with one of them followed by `/`: `/proc`, `/sys`, `/dev`, `/system`, `/storage`, `/data`, `/lib`, `/lib64`, `/usr/lib`, `/usr/lib64`, `/vendor`, `/chip_prod`, `/dlpi`, `/sys_prod`, `/etc` | Unchanged | 171-183 | T-15, N-02, E-02 |
+| 10 | `HUE_IMAGE_ROOT` is set, any other case | `$IMAGE` followed by the path (`/` itself is translated to `$IMAGE` too) | 186-187 | T-16, E-14, E-06, E-07, E-15, E-16, E-20, E-22, E-23, E-26 |
+| 11 | Any other case | Unchanged | 191-192 | T-17, E-08, E-09, E-11 |
+
+Besides the rules table, the code contains the checks below. They were added by batch 1 of the fix plan, or they are details the rules table does not spell out; each of them decides the outcome of some of the cases above:
+
+| Matter | Rule | Basis (`runtime/hue_path.c`) | Cases |
 |---|---|---|---|
-| 1 | The path does not start with `/` | Unchanged | 157 |
-| 2 | The path starts with `$HOME_REAL`, and the rest starts with `/usr/local` | The same path in the upper directory, when it exists; otherwise the same path under `$IMAGE`, when that exists; otherwise the path in the upper directory | 162-174 |
-| 3 | The path starts with `$HOME_REAL`, and the rest starts with `/.hue` | `$IMAGE` followed by the part after `/.hue` | 175-179 |
-| 4 | The path starts with `$HOME_REAL`, any other case | Unchanged | 180-183 |
-| 5 | The path is `/root` or starts with `/root/` | `$JOB_HOME` followed by the part after `/root` | 187-190 |
-| 6 | The path is `/tmp` or starts with `/tmp/` | `$JOB_TMP` followed by the part after `/tmp` | 193-196 |
-| 7 | `HUE_IMAGE_ROOT` is set and the path starts with `$IMAGE` | Unchanged | 198-203 |
-| 8 | `HUE_IMAGE_ROOT` is set, and the path is `/bin` or `/usr/bin`, starts with `/bin/` or `/usr/bin/`, or starts with `/usr/local/` | `$IMAGE` followed by the path | 204-216 |
-| 9 | The path is one of the following, or starts with one of them followed by `/`: `/proc`, `/sys`, `/dev`, `/system`, `/storage`, `/data`, `/lib`, `/lib64`, `/usr/lib`, `/usr/lib64`, `/vendor`, `/chip_prod`, `/dlpi`, `/sys_prod`, `/etc` | Unchanged | 222-234 |
-| 10 | `HUE_IMAGE_ROOT` is set, any other case | `$IMAGE` followed by the path (`/` itself is translated to `$IMAGE` too) | 236-240 |
-| 11 | Any other case | Unchanged | 242-244 |
-
-Compared with the table in section 2.4 of `docs/how-it-works.zh-CN.md`, the results and the order agree. The code has three details that the document does not mention:
-
-- Rules 2, 3 and 4 only compare string prefixes and do not check whether what follows `$HOME_REAL` is `/` or the end of the string (`runtime/hue_init.c:162`); rules 2 and 3 likewise only compare prefixes for `/usr/local` and `/.hue` (`runtime/hue_init.c:164`, `175`).
-- The existence check in rule 2 is done by the tracer itself calling `access` (`runtime/hue_init.c:170-171`). When neither the upper directory nor the image has the path, a new file goes to the upper directory; when the upper directory does not have it and the image does, the rewrite yields the path in the image (section 7.2, item 8).
-- Rule 9 does not depend on whether `HUE_IMAGE_ROOT` is set: this check lies outside the test on line 198 (`runtime/hue_init.c:222-234`).
+| Normalisation (before the rules are matched) | The component `.` is removed, consecutive slashes are merged into one, and a `..` that directly follows the root is removed; all other occurrences of `..` stay as they are, and a trailing slash is kept. The normalised path is matched against the rules; when a path is not rewritten, the output is the original path, not the normalised one | 65-95 (`normalize`), 102-106; 135, 153, 180, 191 | E-15, E-16, E-17 |
+| Boundaries of the prefixes | Rules 2, 3 and 4 require `/` or the end of the path after `$HOME_REAL`; rule 2 requires it after `/usr/local`; rule 3 requires it after `/.hue`; rule 7 requires it after `$IMAGE`. A path where other characters follow the prefix does not count as lying under that prefix | 112, 114, 129, 152 | E-19, E-20, E-21, E-26 |
+| Rule 2 without an image | When `HUE_IMAGE_ROOT` is empty, the same path under `$IMAGE` is not looked for: the path in the upper directory is used when it exists, and otherwise the path in the upper directory is used as well | 122-126 | E-13 |
+| Rule 3 without an image | When `HUE_IMAGE_ROOT` is empty, rule 3 does not apply and `$HOME_REAL/.hue/…` falls through to rule 4, unchanged | 129 | E-12 |
+| Translated path does not fit in the buffer | When the path in the upper directory, the same path under `$IMAGE`, or `$IMAGE` followed by the path does not fit in `PATH_MAX` bytes, nothing is truncated or rewritten: the return value is 0, the output is the original path, and one line is printed on standard error | 41-59 (`join_fits`, `too_long`, `emit`), 117, 123 | E-18 |
+| Existence check of rule 2 | Done by the tracer itself calling `access`, judged with the tracer's identity and physical paths. When neither the upper directory nor the image has the path, a new file goes to the upper directory; when the upper directory does not have it and the image does, the rewrite yields the path in the image (section 7.2, item 8) | 118, 124, 126 | T-03 to T-06 |
+| Rule 9 does not depend on the image | The check of rule 9 lies outside the test "`HUE_IMAGE_ROOT` is set" (line 149), so it comes before rule 11 even without an image | 149, 171-183 | No case of its own: without an image, a system directory is unchanged by rule 9 and by rule 11 alike |
 
 ### 3.2 Reverse translation for getcwd
 
-When `getcwd` returns, `reverse_translate` applies the following checks in order (`runtime/hue_init.c:290-308`); they correspond row by row to the table in `docs/how-it-works.zh-CN.md:96-104`:
+When `getcwd` returns, `reverse_translate` applies the following checks in order (`runtime/hue_path.c:196-211`); the table below corresponds row by row to the table in `docs/how-it-works.zh-CN.md:102-107`:
 
-| Order | Condition | Result | Basis (`runtime/hue_init.c`) |
-|---|---|---|---|
-| 1 | Starts with `$JOB_HOME`, followed by the end or `/` | `/root` followed by the part after `$JOB_HOME` | 291-294 |
-| 2 | Starts with `$JOB_TMP`, followed by the end or `/` | `/tmp` followed by the part after `$JOB_TMP` | 295-297 |
-| 3 | Starts with `$IMAGE/storage/Users/currentUser`, followed by the end or `/` | The part after that prefix | 298-303 |
-| 4 | Starts with `$IMAGE`, followed by the end or `/` | The part after `$IMAGE` | 304-306 |
-| 5 | Any other case | Unchanged | 307 |
+| Order | Condition | Result | Basis (`runtime/hue_path.c`) | Cases |
+|---|---|---|---|---|
+| 1 | Starts with `$JOB_HOME`, followed by the end or `/` | `/root` followed by the part after `$JOB_HOME` | 198-200 | G-01, G-09 |
+| 2 | Starts with `$JOB_TMP`, followed by the end or `/` | `/tmp` followed by the part after `$JOB_TMP` | 201-203 | G-02 |
+| 3 | `HUE_IMAGE_ROOT` is set, and the path starts with `$IMAGE`, followed by the end or `/` | The part after `$IMAGE`; when nothing is left (the result of `getcwd` after `cd /`), `/` | 206-209 (the empty remainder is handled on line 208) | G-03, G-04, G-05 |
+| 4 | Any other case | Unchanged | 210 | G-06 (other characters after the prefix), G-07, G-08, G-10 |
 
-Each of the first four rules requires its prefix to be non-empty (`runtime/hue_init.c:291`). After the reverse translation two more checks have to pass before anything is written back to the buffer: nothing is written when the system call failed, and nothing is written when the new path, including its terminating null character, is longer than the returned length — the physical path is kept then (`runtime/hue_init.c:343`, `348`).
+Each of the first three rules requires its prefix to be non-empty (`runtime/hue_path.c:197-198`, `201`, `206`). Between rules 2 and 3 there used to be a rule "starts with `$IMAGE/storage/Users/currentUser`: remove that prefix"; batch 1 deleted it (the comment at `runtime/hue_path.c:204-205`): no forward rule ever translates a path to a location under that directory, so such paths are now handled by rule 3, which gives `/storage/Users/currentUser/…` after removing `$IMAGE`; without an image they are unchanged by rule 4 (G-03, G-08, G-10). After the reverse translation two more checks have to pass before anything is written back to the buffer: nothing is written when the system call failed, and nothing is written when the new path, including its terminating null character, is longer than the returned length — the physical path is kept then (`runtime/hue_init.c:220`, `225`).
 
 ## 4. Coverage of system calls
 
-`handle_syscall_entry` handles only the system calls whose numbers are defined in the table below (`runtime/hue_init.c:79-92`, `357-384`). "Rewritten" means the procedure of section 2.5. "Number defined, not handled" means the number is defined in the source file but the `switch` has no case for it. "Not handled" means neither a number definition nor a case. Numbers that are not defined in the source file are taken from the Linux UAPI header `asm-generic/unistd.h` on the review machine (AArch64 uses these numbers; the numbers defined in the source file agree with it).
+`handle_syscall_entry` handles only the system calls whose numbers are defined in the table below (`runtime/hue_init.c:80-93`, `234-261`). "Rewritten" means the procedure of section 2.5. "Number defined, not handled" means the number is defined in the source file but the `switch` has no case for it. "Not handled" means neither a number definition nor a case. Numbers that are not defined in the source file are taken from the Linux UAPI header `asm-generic/unistd.h` on the review machine (AArch64 uses these numbers; the numbers defined in the source file agree with it).
 
 | System call | Number | Status | Argument rewritten | Basis |
 |---|---|---|---|---|
-| `openat` | 56 | Rewritten | 2nd, the path | `runtime/hue_init.c:363`, `89` |
-| `execve` | 221 | Rewritten | 1st, the program path | `runtime/hue_init.c:364`, `92` |
-| `newfstatat` | 79 | Rewritten | 2nd, the path | `runtime/hue_init.c:365`, `91` |
-| `statx` | 291 | Rewritten | 2nd, the path | `runtime/hue_init.c:373`, `79` |
-| `unlinkat` | 35 | Rewritten | 2nd, the path | `runtime/hue_init.c:366`, `83` |
-| `mkdirat` | 34 | Rewritten | 2nd, the path | `runtime/hue_init.c:367`, `82` |
-| `symlinkat` | 36 | Handled as if the 2nd argument were the path, but that argument is a directory descriptor from which no path can be read, so no argument is rewritten; the 1st (the link target) and the 3rd (the link path) are not rewritten either | None | `runtime/hue_init.c:368`, `84`, `117-131` |
-| `linkat` | 37 | Number defined, not handled | None | `runtime/hue_init.c:85`; the `switch` is at 362-375 |
-| `renameat` | 38 | Only the 2nd argument, the old path, is rewritten; the 4th (the new path) is not | 2nd | `runtime/hue_init.c:369`, `86` |
-| `renameat2` | 276 | Not handled | None | No number in `runtime/hue_init.c:79-92`, no case at 362-375 |
-| `faccessat` | 48 | Rewritten | 2nd, the path | `runtime/hue_init.c:370`, `88` |
+| `openat` | 56 | Rewritten | 2nd, the path | `runtime/hue_init.c:240`, `89` |
+| `execve` | 221 | Rewritten | 1st, the program path | `runtime/hue_init.c:241`, `92` |
+| `newfstatat` | 79 | Rewritten | 2nd, the path | `runtime/hue_init.c:242`, `91` |
+| `statx` | 291 | Rewritten | 2nd, the path | `runtime/hue_init.c:250`, `79` |
+| `unlinkat` | 35 | Rewritten | 2nd, the path | `runtime/hue_init.c:243`, `83` |
+| `mkdirat` | 34 | Rewritten | 2nd, the path | `runtime/hue_init.c:244`, `82` |
+| `symlinkat` | 36 | Handled as if the 2nd argument were the path, but that argument is a directory descriptor from which no path can be read, so no argument is rewritten; the 1st (the link target) and the 3rd (the link path) are not rewritten either | None | `runtime/hue_init.c:245`, `84`, `101-116` |
+| `linkat` | 37 | Number defined, not handled | None | `runtime/hue_init.c:85`; the `switch` is at 239-252 |
+| `renameat` | 38 | Only the 2nd argument, the old path, is rewritten; the 4th (the new path) is not | 2nd | `runtime/hue_init.c:246`, `86` |
+| `renameat2` | 276 | Not handled | None | No number in `runtime/hue_init.c:80-93`, no case at 239-252 |
+| `faccessat` | 48 | Rewritten | 2nd, the path | `runtime/hue_init.c:247`, `88` |
 | `faccessat2` | 439 | Not handled | None | Same as above |
-| `readlinkat` | 78 | Rewritten | 2nd, the path | `runtime/hue_init.c:371`, `90` |
-| `chdir` | 49 | Rewritten | 1st, the path | `runtime/hue_init.c:372`, `81` |
-| `getcwd` | 17 | No argument rewritten; the buffer is translated back on return | None | `runtime/hue_init.c:359`, `338-354`, `80` |
-| `truncate` | 45 | Number defined, not handled | None | `runtime/hue_init.c:87`; the `switch` is at 362-375 |
-| `fchmodat` | 53 | Not handled | None | No number in `runtime/hue_init.c:79-92`, no case at 362-375 |
+| `readlinkat` | 78 | Rewritten | 2nd, the path | `runtime/hue_init.c:248`, `90` |
+| `chdir` | 49 | Rewritten | 1st, the path | `runtime/hue_init.c:249`, `81` |
+| `getcwd` | 17 | No argument rewritten; the buffer is translated back on return | None | `runtime/hue_init.c:236`, `215-231`, `80` |
+| `truncate` | 45 | Number defined, not handled | None | `runtime/hue_init.c:87`; the `switch` is at 239-252 |
+| `fchmodat` | 53 | Not handled | None | No number in `runtime/hue_init.c:80-93`, no case at 239-252 |
 | `fchmodat2` | 452 | Not handled | None | Same as above |
 | `fchownat` | 54 | Not handled | None | Same as above |
 | `utimensat` | 88 | Not handled | None | Same as above |
@@ -195,7 +201,7 @@ Each of the first four rules requires its prefix to be non-empty (`runtime/hue_i
 | `execveat` | 281 | Not handled | None | Same as above |
 | `openat2` | 437 | Not handled | None | Same as above |
 
-Other system calls that take a path (for example `statfs` and `name_to_handle_at`) are not handled either. Every rewrite applies only to paths that start with `/`: a relative path given with a directory descriptor is not rewritten (`runtime/hue_init.c:253`). Which system call each C library function actually issues (for example, whether `rename` issues `renameat` or `renameat2`) was not verified (section 10, item 4).
+Other system calls that take a path (for example `statfs` and `name_to_handle_at`) are not handled either. Every rewrite applies only to paths that start with `/`: a relative path given with a directory descriptor is not rewritten (`runtime/hue_init.c:151`). Which system call each C library function actually issues (for example, whether `rename` issues `renameat` or `renameat2`) was not verified (section 10, item 4).
 
 ## 5. The interface contract with PolarisTerm
 
@@ -219,7 +225,7 @@ The exit code of a job is the exit code of `hue-init`: 0 is recorded as done, an
 
 ### 5.3 Environment variables
 
-<!-- Environment variables: polaristerm/src/main/hue.ts (buildEnv, hueRunGo, hueShellEnv, the RUN step of a build, hueTmpBacking); they are read by runtime/hue_init.c, lines 102-114. -->
+<!-- Environment variables: polaristerm/src/main/hue.ts (buildEnv, hueRunGo, hueShellEnv, the RUN step of a build, hueTmpBacking); they are read by runtime/hue_path.c, lines 25-39. -->
 | Variable | Job | Terminal session in the environment | `RUN` step of a build | Basis (`polaristerm/src/main/hue.ts`) |
 |---|---|---|---|---|
 | `HUE_IMAGE_ROOT` | `hue/roots/<image ID>` under the application data directory | Same | The root directory of the image being built | 55, 60, 762, 860, 1180 |
@@ -230,7 +236,7 @@ The exit code of a job is the exit code of `hue-init`: 0 is recorded as done, an
 
 The location of the temporary directory: when the system's `/tmp` is writable it is `/tmp/hue/<job ID>/tmp` (a terminal session uses `shell-<image tag>` in place of the job ID), otherwise it is `tmp/` under the job directory (`polaristerm/src/main/hue.ts:612-636`). Job directories are under `hue/tmp/` in the application data directory (`polaristerm/src/main/hue.ts:740`).
 
-When a job runs through `hue-init`, PolarisTerm deletes `LD_PRELOAD`, `HUE_SHIM_ON`, `HUE_DENY`, `HUE_HOME_PRIV` and `HUE_TMP_PHYS` from the environment (`polaristerm/src/main/hue.ts:756-761`). `HUE_OV_VIEW`, `HUE_OV_LOWER` and `HUE_OV_UPPER`, which `buildEnv` sets, are not deleted; `hue-init` does not read them (`polaristerm/src/main/hue.ts:693-700`, `runtime/hue_init.c:102-114`). A job's `HOME` is the physical path of `home/` under the job directory, and its `TMPDIR` is `/tmp` (`polaristerm/src/main/hue.ts:677`, `689`). The `HOME` of a terminal session is `/storage/Users/currentUser` (`polaristerm/src/main/hue.ts:853`).
+When a job runs through `hue-init`, PolarisTerm deletes `LD_PRELOAD`, `HUE_SHIM_ON`, `HUE_DENY`, `HUE_HOME_PRIV` and `HUE_TMP_PHYS` from the environment (`polaristerm/src/main/hue.ts:756-761`). `HUE_OV_VIEW`, `HUE_OV_LOWER` and `HUE_OV_UPPER`, which `buildEnv` sets, are not deleted; `hue-init` does not read them (`polaristerm/src/main/hue.ts:693-700`, `runtime/hue_path.c:25-39`). A job's `HOME` is the physical path of `home/` under the job directory, and its `TMPDIR` is `/tmp` (`polaristerm/src/main/hue.ts:677`, `689`). The `HOME` of a terminal session is `/storage/Users/currentUser` (`polaristerm/src/main/hue.ts:853`).
 
 ### 5.4 How the files are taken by deps/hue.json
 
@@ -253,7 +259,7 @@ PolarisTerm depends on the following; changing any of it means changing PolarisT
 2. The names and meanings of the environment variables `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP`, `HUE_HOME_REAL` and `HUE_TRACE_DEBUG` (section 5.3).
 3. The translation rules PolarisTerm relies on explicitly: `/bin`, `/usr/bin` and `/usr/local/` are translated into the image, and a job's `PATH` contains only these (`polaristerm/src/main/hue.ts:769-773`); `/root` is translated to `$JOB_HOME`, and PolarisTerm writes the welcome and help files of terminal sessions into `$JOB_HOME/.hue/` (`polaristerm/src/main/hue.ts:867-903`); `$HOME_REAL/usr/local` prefers the upper directory (`polaristerm/src/main/hue.ts:693-700`); the other paths under `$HOME_REAL` are left unchanged, and the `HOME` and `PWD` of a terminal session are the real home directory (`polaristerm/src/main/hue.ts:853-854`).
 4. The shape of the artifact: an AArch64 executable whose program interpreter is `/lib/ld-musl-aarch64.so.1` and which depends only on `libc.so` (`scripts/build.sh:139-156`); carrying a code signature (`docs/image-spec.zh-CN.md:9`).
-5. File names and record formats: `hue-init`, `libhueshim.so`, and the format of `dist/SHA256SUMS` (`scripts/build.sh:275-290`, `polaristerm/deps/hue.json:9-25`).
+5. File names and record formats: `hue-init`, `libhueshim.so`, and the format of `dist/SHA256SUMS` (`scripts/build.sh:268-295`, `polaristerm/deps/hue.json:9-25`).
 
 ## 6. Where the documents and the code disagree
 
@@ -261,19 +267,19 @@ The table below compares the image specification, the description of how the run
 
 | No. | Matter | Specification | How it works | Terminal | What the code does |
 |---|---|---|---|---|---|
-| 1 | Translation of HOME | `~/` is translated to `$JOB/home/` (line 86) | `/root` is translated to `$JOB_HOME` (line 88); the other paths under `$HOME_REAL` are unchanged (line 87) | The `HOME` of a terminal session is the real home directory (`polaristerm/src/main/hue.ts:853`); a job's `HOME` is the physical path of `home/` under the job directory (same file, line 677) | Agrees with "How it works" (`runtime/hue_init.c:180-190`) |
-| 2 | Where `/tmp` goes | Best of `/tmp`, `el2/base/cache`, `$HOME/tmp` (line 87) | `$JOB_TMP` (line 89) | `/tmp/hue/<ID>/tmp` when the system's `/tmp` is writable, otherwise `tmp/` under the job directory (`polaristerm/src/main/hue.ts:612-636`) | Agrees with "How it works" (`runtime/hue_init.c:193-196`) |
-| 3 | `/etc` | Pass through, may be overridden (line 90); the image has `etc/` (line 43) | Listed as unchanged in rule 9 (line 92); the image directory conventions also have `etc/` (line 199) | Not involved | `/etc` is in the pass-through list (`runtime/hue_init.c:225`) and there is no override mechanism; the image's `etc/` is never reached through `/etc/…` paths |
-| 4 | The application sandbox directory | Blocked, returns `EACCES` (lines 92 and 141) | Not described | `HUE_DENY` is set in shim mode (`polaristerm/src/main/hue.ts:691`) and deleted when running through `hue-init` (same file, line 759) | `/data` is in the pass-through list (`runtime/hue_init.c:223`); the source file contains no code that denies access |
-| 5 | `~/.hue/` | Read-only enclave, ptrace rejects writes (lines 88 and 148) | Translated to a location under the image root (lines 86 and 205) | Terminal sessions write files into `$JOB_HOME/.hue/` (`polaristerm/src/main/hue.ts:867-903`); inside the environment that is `/root/.hue/`, translated by rule 5 | `$HOME_REAL/.hue/…` is translated to `$IMAGE/…` and reported as "rewritten"; writes are not rejected (`runtime/hue_init.c:175-179`) |
-| 6 | Every other path | Pass through, native behaviour (line 93) | Translated to a location under the image root (line 93) | The help text says "every other path: inside the image (root semantics)" (`polaristerm/src/main/hue.ts:884`) | Agrees with "How it works" (`runtime/hue_init.c:236-240`) |
-| 7 | The two layers (`~/usr/local`) | Writing an existing file copies it to upper first; deleting a lower file writes a whiteout marker; directory listings are merged (lines 95-103) | Upper directory first, then the image (lines 85 and 206) | Not involved | Only the path is chosen: upper when it has the path, otherwise the image when it has it, otherwise upper; there is no copy-up, no whiteout marker and no merged listing (`runtime/hue_init.c:164-174`). These exist only in the shim (`runtime/hue_shim.c:111-148`, `214-228`), which takes no part in running jobs |
+| 1 | Translation of HOME | `~/` is translated to `$JOB/home/` (line 86) | `/root` is translated to `$JOB_HOME` (line 90); the other paths under `$HOME_REAL` are unchanged (line 89) | The `HOME` of a terminal session is the real home directory (`polaristerm/src/main/hue.ts:853`); a job's `HOME` is the physical path of `home/` under the job directory (same file, line 677) | Agrees with "How it works" (`runtime/hue_path.c:132-136`, `140-141`) |
+| 2 | Where `/tmp` goes | Best of `/tmp`, `el2/base/cache`, `$HOME/tmp` (line 87) | `$JOB_TMP` (line 91) | `/tmp/hue/<ID>/tmp` when the system's `/tmp` is writable, otherwise `tmp/` under the job directory (`polaristerm/src/main/hue.ts:612-636`) | Agrees with "How it works" (`runtime/hue_path.c:145-146`) |
+| 3 | `/etc` | Pass through, may be overridden (line 90); the image has `etc/` (line 43) | Listed as unchanged in rule 9 (line 94); the image directory conventions also have `etc/` (line 202) | Not involved | `/etc` is in the pass-through list (`runtime/hue_path.c:174`) and there is no override mechanism; the image's `etc/` is never reached through `/etc/…` paths |
+| 4 | The application sandbox directory | Blocked, returns `EACCES` (lines 92 and 141) | Not described | `HUE_DENY` is set in shim mode (`polaristerm/src/main/hue.ts:691`) and deleted when running through `hue-init` (same file, line 759) | `/data` is in the pass-through list (`runtime/hue_path.c:172`); the source file contains no code that denies access |
+| 5 | `~/.hue/` | Read-only enclave, ptrace rejects writes (lines 88 and 148) | Translated to a location under the image root (lines 88 and 208) | Terminal sessions write files into `$JOB_HOME/.hue/` (`polaristerm/src/main/hue.ts:867-903`); inside the environment that is `/root/.hue/`, translated by rule 5 | `$HOME_REAL/.hue/…` is translated to `$IMAGE/…` and reported as "rewritten"; writes are not rejected (`runtime/hue_path.c:129-130`) |
+| 6 | Every other path | Pass through, native behaviour (line 93) | Translated to a location under the image root (line 95) | The help text says "every other path: inside the image (root semantics)" (`polaristerm/src/main/hue.ts:884`) | Agrees with "How it works" (`runtime/hue_path.c:186-187`) |
+| 7 | The two layers (`~/usr/local`) | Writing an existing file copies it to upper first; deleting a lower file writes a whiteout marker; directory listings are merged (lines 95-103) | Upper directory first, then the image (lines 87 and 209) | Not involved | Only the path is chosen: upper when it has the path, otherwise the image when it has it, otherwise upper; there is no copy-up, no whiteout marker and no merged listing (`runtime/hue_path.c:114-126`). These exist only in the shim (`runtime/hue_shim.c:111-148`, `214-228`), which takes no part in running jobs |
 | 8 | Build flow and management commands | HUE panel, Huefile, `hue run`, `hue verify`, image registration (lines 115-131, 51 and 149-150); calls itself "the single binding source" (line 3) | Not described | Building is done by the main process interpreting a subset of Dockerfile instructions (`polaristerm/src/main/hue.ts:9-10`, `1167-1209`, `polaristerm/docs/known-limitations.zh-CN.md:55`); the management functions are functions in the main process and IPC channels (`polaristerm/src/preload/index.ts:128-147`) | This repository has none of these commands or the panel; the words occur only in the specification |
 | 9 | Where images are stored | A device storage path `…/files/hue/roots/<id>/`, and `.hue/<tag>/` under the user's home directory (lines 53-62) | Not described | `hue/` under the application data directory (`polaristerm/docs/security.zh-CN.md:108`, `polaristerm/src/main/index.ts:1577`); the old location has been migrated (`polaristerm/src/main/hue.ts:1477-1479`) | This repository stores no images. The atlas of the company-wide architecture records this as unresolved |
-| 10 | The shim | `LD_PRELOAD` is not available; `hue-init` provides environmental consistency (line 13) | The shim is one of the two parts (lines 9-14 and 118-187) | The documentation says the shim takes no part (`polaristerm/docs/known-limitations.zh-CN.md:54`) but it is still shipped (`polaristerm/deps/hue.json:17-25`); `buildEnv` sets `LD_PRELOAD` when the shim file exists (`polaristerm/src/main/hue.ts:680-683`) and it is deleted before running through `hue-init` (same file, lines 756-757) | The shim is compiled and checked (`scripts/build.sh:185`, `271`); nothing on the path of running a job loads it |
+| 10 | The shim | `LD_PRELOAD` is not available; `hue-init` provides environmental consistency (line 13) | The shim is one of the two parts (lines 9-14 and 121-190) | The documentation says the shim takes no part (`polaristerm/docs/known-limitations.zh-CN.md:54`) but it is still shipped (`polaristerm/deps/hue.json:17-25`); `buildEnv` sets `LD_PRELOAD` when the shim file exists (`polaristerm/src/main/hue.ts:680-683`) and it is deleted before running through `hue-init` (same file, lines 756-757) | The shim is compiled and checked (`scripts/build.sh:185`, `276`); nothing on the path of running a job loads it |
 | 11 | One place in the terminal's documents | Not involved | Not involved | The architecture document of the terminal says that when running through `hue-init` all of the shim's variables are deleted (`polaristerm/docs/architecture.zh-CN.md:226`) | Only five are deleted (`polaristerm/src/main/hue.ts:756-761`); `HUE_OV_VIEW`, `HUE_OV_LOWER` and `HUE_OV_UPPER` stay in the environment |
-| 12 | One place in a source comment | Not involved | Not involved | The `HOME` of a terminal session is the real home directory (`polaristerm/src/main/hue.ts:853`) | The comment at `runtime/hue_init.c:186` says "hueShellEnv sets HOME=/root", which does not match the terminal's code |
-| 13 | Telling an entry from a return | Not involved | `PTRACE_GET_SYSCALL_INFO` decides first, and the toggle table is used only when it does not report an entry (line 64) | Not involved | The argument and the return value test of the call do not match the manual; by reading the code, the toggle table does the work (section 2.3; `runtime/hue_init.c:448-470`). Not verified on a device |
+| 12 | One place in a source comment | Not involved | Not involved | The `HOME` of a terminal session is the real home directory (`polaristerm/src/main/hue.ts:853`) | The comment at `runtime/hue_path.c:133` says "hueShellEnv sets HOME=/root", which does not match the terminal's code |
+| 13 | Telling an entry from a return | Not involved | `PTRACE_GET_SYSCALL_INFO` decides first, and the toggle table is used only when it does not report an entry (line 64) | Not involved | The argument and the return value test of the call do not match the manual; by reading the code, the toggle table does the work (section 2.3; `runtime/hue_init.c:325-347`). Not verified on a device |
 
 ## 7. Known limits and risks
 
@@ -285,25 +291,25 @@ The table below compares the image specification, the description of how the run
 | B. Section 6 of the specification mentions a panel, Huefile, `hue run`, `hue verify` and image registration, none of which are in this repository | Confirmed | Section 6, item 8; in this repository these words occur only in `docs/image-spec.zh-CN.md` and `docs/image-spec.md` |
 | C. The shim is compiled, checked and shipped, but not loaded when jobs run | Confirmed | Section 2.7; section 6, item 10 |
 | D. Three defects in the shim | Confirmed | `runtime/hue_shim.c:325` passes a null pointer as the buffer of `stat` (`gcc -fsyntax-only` on the review machine reports a `-Wnonnull` warning); the `openat` at lines 197-200 does not pass `mode` to the real `openat` for a relative path; the `access` at line 323 ignores its `mode` argument. The shim takes no part in running jobs, so these three do not affect jobs today |
-| E. The translation only compares string prefixes | Confirmed | `..` is not normalised, absolute symbolic links, relative paths and directory descriptors, `renameat` only rewrites the old path, `symlinkat` rewrites no argument, `linkat` and `truncate` are not handled, and a failed write to the scratch area lets the call through: section 7.2, items 1-5, and section 4 |
-| The second half of E: whether children created by `vfork` or `posix_spawn` are traced automatically | Cannot be confirmed | `PTRACE_O_TRACEVFORK` is not among the trace options (`runtime/hue_init.c:412-418`); not verified on a device |
-| F. The terminal's documentation states that the HUE environment runs with the application's own privileges | Confirmed | `polaristerm/docs/security.zh-CN.md:108`; `hue-init` contains no code that changes identity or privileges (the whole of `runtime/hue_init.c`) |
+| E. The translation only compares string prefixes | Confirmed | Apart from a `..` that directly follows the root, `..` is not normalised; absolute symbolic links, relative paths and directory descriptors, `renameat` only rewrites the old path, `symlinkat` rewrites no argument, `linkat` and `truncate` are not handled, and a failed write to the scratch area lets the call through: section 7.2, items 1-5, and section 4 |
+| The second half of E: whether children created by `vfork` or `posix_spawn` are traced automatically | Cannot be confirmed | `PTRACE_O_TRACEVFORK` is not among the trace options (`runtime/hue_init.c:289-295`); not verified on a device |
+| F. The terminal's documentation states that the HUE environment runs with the application's own privileges | Confirmed | `polaristerm/docs/security.zh-CN.md:108`; `hue-init` contains no code that changes identity or privileges (the whole of `runtime/hue_init.c` and `runtime/hue_path.c`) |
 
 ### 7.2 Limits and risks
 
-1. **Paths are not normalised.** The translation only compares string prefixes (`runtime/hue_init.c:155-245`). A path that starts with a pass-through directory but contains `..` is not rewritten, and the kernel resolves it as a physical path.
-2. **Symbolic links.** The tracer rewrites arguments only at the entry of a system call and does not see the kernel resolving a symbolic link (`runtime/hue_init.c:357-384`). The target of an absolute symbolic link inside an image is resolved as a physical path. How this shows up on a device was not verified.
-3. **Relative paths and directory descriptors.** A path that does not start with `/` is never rewritten (`runtime/hue_init.c:253`). A relative path is resolved against the current working directory of the process, and that directory is a physical directory chosen by PolarisTerm (`polaristerm/src/main/hue.ts:787`, `907`, `1186`).
+1. **Paths are only partly normalised.** Before the rules are matched, the component `.`, consecutive slashes and a `..` that directly follows the root are removed (`runtime/hue_path.c:65-95`, `102-106`); all other occurrences of `..` stay as they are, and the rules only compare string prefixes (`runtime/hue_path.c:98-193`). A path that contains `..` in the middle is matched against what is left; for example `/root/../etc/passwd` is translated to `$JOB_HOME/../etc/passwd`, and the kernel resolves it against physical directories.
+2. **Symbolic links.** The tracer rewrites arguments only at the entry of a system call and does not see the kernel resolving a symbolic link (`runtime/hue_init.c:234-261`). The target of an absolute symbolic link inside an image is resolved as a physical path. How this shows up on a device was not verified.
+3. **Relative paths and directory descriptors.** A path that does not start with `/` is never rewritten (`runtime/hue_init.c:151`). A relative path is resolved against the current working directory of the process, and that directory is a physical directory chosen by PolarisTerm (`polaristerm/src/main/hue.ts:787`, `907`, `1186`).
 4. **System calls that are not handled.** For every item in section 4 marked "Number defined, not handled" or "Not handled", the path is handed to the kernel as it is. The new path of `renameat` and the link path and target of `symlinkat` are not rewritten either.
-5. **A failed write to the scratch area lets the call through.** The scratch area lies 64 KiB below the stack pointer (`runtime/hue_init.c:136`); when that address cannot be written, the system call runs with the original path (`runtime/hue_init.c:258-259`). When that can happen was not verified.
-6. **`vfork`.** `PTRACE_O_TRACEVFORK` is not set (`runtime/hue_init.c:412-418`). Whether a child started with `vfork` or `posix_spawn` is traced depends on the `clone` arguments the C library issues; this was not verified.
-7. **Size of the tables.** The toggle table and the buffer table of `getcwd` each hold 64 process IDs (`runtime/hue_init.c:274`, `324`); with `PTRACE_O_TRACECLONE` set, every thread takes an entry of its own (`runtime/hue_init.c:416`). Beyond 64 entries, every stop of a new process ID is treated as an entry (`runtime/hue_init.c:283`) and `getcwd` is no longer translated back (`runtime/hue_init.c:325-329`).
-8. **The lower layer of the image is modified directly.** For a path under `$HOME_REAL/usr/local` that the upper directory does not have but the image does, the rewrite yields the path in the image (`runtime/hue_init.c:169-171`), so reads, writes and deletions act on the image files that all jobs share. Copy-up and whiteout markers exist only in the shim (`runtime/hue_shim.c:111-148`), which takes no part in running jobs. In `polaristerm/src/main/hue.ts` the only `chmod` calls add execute permission for tools (lines 129 and 1380); there is no code that removes write permission. Other steps were not verified (section 10, item 8).
+5. **A failed write to the scratch area lets the call through.** The scratch area lies 64 KiB below the stack pointer (`runtime/hue_init.c:121`); when that address cannot be written, the system call runs with the original path (`runtime/hue_init.c:156-157`). When that can happen was not verified.
+6. **`vfork`.** `PTRACE_O_TRACEVFORK` is not set (`runtime/hue_init.c:289-295`). Whether a child started with `vfork` or `posix_spawn` is traced depends on the `clone` arguments the C library issues; this was not verified.
+7. **Size of the tables.** The toggle table and the buffer table of `getcwd` each hold 64 process IDs (`runtime/hue_init.c:173`, `201`); with `PTRACE_O_TRACECLONE` set, every thread takes an entry of its own (`runtime/hue_init.c:293`). Beyond 64 entries, every stop of a new process ID is treated as an entry (`runtime/hue_init.c:181`) and `getcwd` is no longer translated back (`runtime/hue_init.c:202-212`).
+8. **The lower layer of the image is modified directly.** For a path under `$HOME_REAL/usr/local` that the upper directory does not have but the image does, the rewrite yields the path in the image (`runtime/hue_path.c:122-124`), so reads, writes and deletions act on the image files that all jobs share. Copy-up and whiteout markers exist only in the shim (`runtime/hue_shim.c:111-148`), which takes no part in running jobs. In `polaristerm/src/main/hue.ts` the only `chmod` calls add execute permission for tools (lines 129 and 1380); there is no code that removes write permission. Other steps were not verified (section 10, item 8).
 9. **Telling an entry from a return.** Section 2.3: the call to `PTRACE_GET_SYSCALL_INFO` does not match the manual, the toggle table is inferred to do the work, and every system call stop writes past the end of an object on the tracer's own stack. The effect was not verified.
 10. **No translation when `hue-init` is missing.** When `.hue-bin/hue-init` does not exist, jobs run directly with the system shell and no path is translated at all (`polaristerm/src/main/hue.ts:752-753`, `781-784`).
-11. **Long paths.** A path longer than 4095 bytes is truncated before it is translated (`runtime/hue_init.c:117-131`, `251`).
+11. **Long paths.** When the path argument has no terminating null character within `PATH_MAX` bytes, or when the translated path does not fit in the buffer, the path is not rewritten, the system call runs with the original path, and one line is printed on standard error (`runtime/hue_init.c:95-96`, `144-149`; `runtime/hue_path.c:41-59`). At the time of the review the path was truncated and then translated; batch 1 changed that.
 12. **AArch64 only.** Section 1.
-13. **Continuous integration does not compile, and the host-side tests cover only the path translation part.** `.github/workflows/ci.yml:17-22` only checks the script syntax, the usage output and the scan; it neither compiles nor runs tests. `scripts/scan_before_commit_test.py` only tests the scanner. `scripts/test_host.sh` compiles and runs `tests/test_hue_path.c` with gcc on the host (reading the configuration, forward translation, reverse translation; 58 cases with 155 inputs, run successfully on an x86-64 Linux machine on 2026-12-29) and then checks the syntax of `runtime/hue_init.c`. It does not cover ptrace tracing, the rewriting of system call arguments or the handling of the return of `getcwd`; those parts still have no tests.
+13. **Continuous integration does not compile, and the host-side tests cover only the path translation part.** `.github/workflows/ci.yml:17-22` only checks the script syntax, the usage output and the scan; it neither compiles nor runs tests. `scripts/scan_before_commit_test.py` only tests the scanner. `scripts/test_host.sh` compiles and runs `tests/test_hue_path.c` with gcc on the host (reading the configuration, forward translation, reverse translation; 58 cases with 167 inputs, run successfully on an x86-64 Linux machine on 2026-12-29) and then checks the syntax of `runtime/hue_init.c`. It does not cover ptrace tracing, the rewriting of system call arguments or the handling of the return of `getcwd`; those parts still have no tests.
 
 ### 7.3 When a program sees or changes files outside the image
 
@@ -311,7 +317,7 @@ Taken together, a program running in the HUE environment accesses files on the d
 
 - The path lies under one of the system directories in the pass-through list (section 3.1, rule 9);
 - The path lies under `$HOME_REAL` but not under `usr/local` or `.hue` (section 3.1, rule 4);
-- The path contains `..`, or passes through a symbolic link (section 7.2, items 1 and 2);
+- The path contains `..` (other than one directly after the root), or passes through a symbolic link (section 7.2, items 1 and 2);
 - The path is relative (section 7.2, item 3);
 - The system call is outside the scope of the rewriting, or it takes more than one path and only one of them is rewritten (section 4);
 - The scratch area cannot be written (section 7.2, item 5);
@@ -394,4 +400,4 @@ Option B agrees with the decision records of the company-wide architecture repos
 10. The actual path of the application data directory on the device, and whether the device storage path in the specification is the same.
 11. What actually happens when the toggle table holds more than 64 entries.
 12. Whether other ohpcd repositories refer to HUE: the statement in section 1 comes from the search made for this document. In the tracked files of the seven related repositories (ohpcd-runner, ohpcd-platform, ohpcd-artifacts, ohpcd, ohpcd-ai, ohpcd-ci and ohpcd-kernel) it searched for the keyword `hue` (case-insensitive, whole word) and for `hue_meta`, `hue-init`, `ohpcd-hue`, `HUE 镜像` and `HUE 容器`, then read every hit: lines that merely contain these letters, such as colour hues and checksums, are not counted as references. Only ohpcd-platform and ohpcd-artifacts refer to HUE, as described in section 1; the other five do not. The search did not cover untracked files, and did not cover application repositories other than PolarisTerm.
-13. The line numbers in this document refer to the code as reviewed (commit `5b07126`). Since then the path translation part has been split into `runtime/hue_path.c` and `runtime/hue_path.h` (that is where `load_config`, `translate_path` and `reverse_translate` are now), and the bases in sections 2.6, 3 and 4 that name `runtime/hue_init.c` have not yet been updated to the new file and line numbers; carrying out the fix plan will change what these functions do again, so the line numbers and the truth tables are left to be updated together after that.
+13. The line numbers in this document and the truth tables of section 3 correspond to commit `8ee8462`, that is, the code after the path translation part was split and batch 1 of the fix plan was carried out. The fixes from batch 2 of the fix plan onwards change `runtime/hue_init.c` and `runtime/hue_path.c` again, and the line numbers have to be matched again when they are carried out.
