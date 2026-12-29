@@ -34,7 +34,7 @@ PolarisTerm 把这两个文件放进它的应用安装包。PolarisTerm 的 `dep
 | [docs/build.md](docs/build.md) | 环境要求、构建、核对、签名 | [English](docs/build.md)、[简体中文](docs/build.zh-CN.md) |
 | [docs/how-it-works.md](docs/how-it-works.md) | 转换规则、系统调用、被接管的函数、镜像的目录约定 | [English](docs/how-it-works.md)、[简体中文](docs/how-it-works.zh-CN.md) |
 | [docs/image-spec.md](docs/image-spec.md) | 平台约束、镜像格式、构建流程 | [English](docs/image-spec.md)、[简体中文](docs/image-spec.zh-CN.md) |
-| [docs/architecture.md](docs/architecture.md) | 运行时的组成、运行方式、与 PolarisTerm 的约定、已知限制 | [English](docs/architecture.md)、[简体中文](docs/architecture.zh-CN.md) |
+| [docs/architecture.md](docs/architecture.md) | 运行时的组成、运行方式、与 PolarisTerm 的约定、已知限制、引擎逻辑的分层方案、工作量与迁移路径 | [English](docs/architecture.md)、[简体中文](docs/architecture.zh-CN.md) |
 | [docs/testing.md](docs/testing.md) | 测试方案：现有的检查、测试用例、持续集成的建议 | [English](docs/testing.md)、[简体中文](docs/testing.zh-CN.md) |
 | [docs/requirements.md](docs/requirements.md) | HUE 的产品说明和需求 | [English](docs/requirements.md)、[简体中文](docs/requirements.zh-CN.md) |
 | [docs/ci-flow.md](docs/ci-flow.md) | 持续集成里使用 HUE 的完整流程：目标态的流程与 HUE 一侧的接口契约（设计稿，尚未实施） | [English](docs/ci-flow.md)、[简体中文](docs/ci-flow.zh-CN.md) |
