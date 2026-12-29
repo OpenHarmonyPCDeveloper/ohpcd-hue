@@ -12,7 +12,7 @@
 
 - 版本号是 0.1.0（`VERSION` 文件）；`CHANGELOG.md` 只有 Unreleased 一节，里面已经有 0.1.0 之后合并的改动；没有标签，也没有 Release。
 - 本地 `main` 在 `a3d4773`，远程 `main` 在 `5b07126`，中间是已经合并到本地的改动。
-- 写这份文档的电脑是 x86_64 的 Ubuntu，没有 DevEco Studio、OpenHarmony SDK 和签名材料：`scripts/build.sh` 和 `scripts/build.sh --check` 都以退出码 4 结束（`docs/testing.zh-CN.md` 第 1.3 节）。持续集成只检查脚本的语法和用法输出，并扫描入库的文件，不编译（`.github/workflows/ci.yml:17-22`）。所以现在产不出新的产物（第 6 节）。
+- 写这份文档的电脑是 x86_64 的 Ubuntu，没有 DevEco Studio、OpenHarmony SDK 和签名材料：`scripts/build.sh` 和 `scripts/build.sh --check` 都以退出码 4 结束（`docs/testing.zh-CN.md` 第 1.3 节）。持续集成不编译：它运行十条不需要 OpenHarmony SDK 的命令，核对构建脚本的语法、用法输出和退出码，扫描入库的文件，运行扫描脚本的测试和宿主侧的单元测试，对 `runtime/hue_init.c` 和垫片做语法检查，检查中英文文档配对（`.github/workflows/ci.yml:20-32`；第 2.4 节）。所以现在产不出新的产物（第 6 节）。
 - PolarisTerm 按 `deps/hue.json` 里的版本和 SHA-256 取用两个产物。这份记录写的是版本 0.1.0，下载地址为空（`polaristerm/deps/hue.json:4-5`）；它记录的两个 SHA-256 对应本仓库的哪一次构建，没有核实（`docs/requirements.zh-CN.md` 第 6.4 节 P-1）。
 - 按本产品线的规矩，推送、打标签、建立 Release、改动 PolarisTerm 的 `deps/hue.json` 这四件事都只由发布岗位在老板批准之后执行。其中前三件要先得到同意，也是公司总体架构仓库的决定记录里的要求（转引自 `docs/requirements.zh-CN.md` 第 8.3 节）。
 
@@ -62,7 +62,22 @@
 
 ### 2.4 持续集成在这一流程里核对什么
 
-推送之后持续集成会运行。它只做 `bash -n scripts/build.sh`、`scripts/build.sh --help` 和提交前扫描（`.github/workflows/ci.yml:20-22`），不编译，也不核对产物。持续集成通过不能代替步骤 4 的构建和核对；它的结果写进发布记录。
+推送之后持续集成会运行。它在 `.github/workflows/ci.yml:20-32` 运行十条命令，都不需要 OpenHarmony SDK；第 17–19、22、29–30 行是说明注释。各条命令核对什么如下。
+
+| 行号 | 命令 | 核对什么 |
+|---|---|---|
+| 20 | `bash -n scripts/build.sh` | 构建脚本的语法 |
+| 21 | `bash scripts/build.sh --help` | 构建脚本的用法输出 |
+| 23 | `bash scripts/build.sh -h` | 退出码：`-h` 打印用法后应以 0 结束 |
+| 24 | `bash scripts/build.sh --no-such-option` | 退出码：不认识的选项是用法错误，应以 2 结束 |
+| 25 | `bash scripts/build.sh --check` | 退出码：托管运行机上没有 DevEco Studio，脚本找不到它的工具，应以 4 结束 |
+| 26 | `python scripts/scan_before_commit.py --all` | 扫描全部入库的文件，发现凭据、内部地址、个人路径等时失败 |
+| 27 | `python scripts/scan_before_commit_test.py` | 扫描脚本自己的 13 个测试 |
+| 28 | `bash scripts/test_host.sh` | 宿主侧的单元测试（`tests/test_hue_path.c`）和 `runtime/hue_init.c` 的语法检查，只需要 gcc |
+| 31 | `gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c` | 垫片的语法检查；警告只报告，不使这一步失败 |
+| 32 | `python scripts/check_doc_pairs.py` | 中英文文档配对：每个 `.zh-CN.md` 都有同名的不带后缀的文件，两份的小节标题数量和级别序列相同 |
+
+第 23–25 行的三条命令运行后比较退出码，与预期的不同时那一步失败。持续集成仍然不编译，也不核对产物：第 25 行对 `--check` 的核对只是它在没有 DevEco Studio 的运行机上以 4 结束，不是第 4.2 节里对产物的核对。持续集成通过不能代替步骤 4 的构建和核对；它的结果写进发布记录。各条命令的详细说明见 `docs/architecture.zh-CN.md` 第 7.2 节第 13 条和 `docs/testing.zh-CN.md` 第 6.1 节。
 
 ## 3. 需要老板批准的动作
 
