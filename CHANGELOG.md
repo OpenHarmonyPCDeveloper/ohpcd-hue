@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the file a path refers to. `/./root/.x` now goes to the job home directory like
   `/root/.x`, and the translated path of `//bin/sh` no longer contains two slashes.
   Other `..` components are kept (PB-07, first step).
+- `runtime/hue_init.c` selects the register layout and the system call numbers
+  by architecture. Only a build with `-DHUE_HOST_TEST` on x86_64 uses the x86_64
+  one; every other build, including `scripts/build.sh`, uses the aarch64 one as
+  before, so the behaviour of the runtime on aarch64 does not change. The new
+  `scripts/test_trace_host.sh` compiles `hue-init` for x86_64 and runs its trace
+  loop on the host with the cases H-01 to H-14 of the fix plan; it does not
+  replace the compile with the target toolchain or the tests on a device.
 
 ### Fixed
 
@@ -49,3 +56,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with its terminating null, or when `HUE_JOB_HOME` followed by `/.hue-upper` does not
   fit, `hue-init` prints one line on standard error that names the variable and exits
   with code 1 before the program is started (PB-24).
+- `hue-init` passes the address of the structure and its size to
+  `PTRACE_GET_SYSCALL_INFO` and takes a return value greater than 0 as success,
+  as the manual says. The kernel no longer writes past a 16-byte object on the
+  stack of the tracer on every system call stop, and the per-thread toggle table
+  is only used when the kernel does not support the request. With
+  `HUE_TRACE_DEBUG` on, the first system call stop prints one line with the
+  return value (PB-01).
+- Child processes made with `vfork` or `posix_spawn` are traced like those made
+  with `fork`, so the paths they use are rewritten too (PB-02).
+- The state that `hue-init` keeps for each traced thread (the toggle for system
+  call entry and exit, the buffer of a pending `getcwd`) is kept in one table in
+  `runtime/hue_pidtab.c` that grows when it is full, instead of two tables of 64
+  entries each; with more than 64 threads and processes at the same time,
+  `getcwd` is translated back for all of them. An entry is removed when the
+  thread exits (PB-05).
