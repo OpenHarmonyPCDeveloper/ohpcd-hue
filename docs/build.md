@@ -23,7 +23,7 @@ scripts/build.sh
 
 | Output | Source file | Arguments passed to `clang` (`<sysroot>` is the sysroot directory of the SDK) |
 |---|---|---|
-| `dist/hue-init` | `runtime/hue_init.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2` |
+| `dist/hue-init` | `runtime/hue_init.c` and `runtime/hue_path.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -O2` |
 | `dist/libhueshim.so` | `runtime/hue_shim.c` | `--target=aarch64-linux-ohos --sysroot=<sysroot> -D__MUSL__ -O2 -fPIC -shared -ldl` |
 
 - Both outputs are AArch64 ELF files that are linked dynamically against the system `libc.so`. `hue-init` is an executable whose program interpreter is `/lib/ld-musl-aarch64.so.1`; `libhueshim.so` is a shared library.
