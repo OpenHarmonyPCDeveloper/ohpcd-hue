@@ -3,7 +3,7 @@
 [English](ci-flow.md) | [简体中文](ci-flow.zh-CN.md)
 
 <!--
-Versions checked (2026-12-30): ohpcd-hue 2509ec2; ohpcd-runner e08e537; polaristerm ca81710 (including the change a716166 made to the download function);
+Versions checked (2026-12-30): ohpcd-hue 5976cbe; ohpcd-runner e08e537; polaristerm ca81710 (including the change a716166 made to the download function);
 ohpcd-artifacts 8fda841; ohpcd-ci 593fa51; ohpcd-kernel 3c0779f; the platform portal 91678fc1;
 the records of the company's overall architecture repository of 2026-12-29. A "Basis" is written as "repository path:line",
 where the line numbers are those of that version at the time of checking. A basis that comes from the company's overall
@@ -236,8 +236,8 @@ What it does not guarantee: the parts of the workstation outside HUE (the system
 | Input | The deployment record; the step script written by the Runner (ohpcd-runner `internal/executor/ciactions.go:84`) |
 | Output | The standard output, standard error and exit code of the step, all collected by the Runner |
 | Credentials | The credentials a step needs are put into the environment variables of that step by the Runner directly (ohpcd-runner `docs/architecture.zh-CN.md:88`); they do not pass through the HUE engine and are not written into the deployment record or the environment description |
-| Failure and retry | The exit code is that of `hue-init`: the exit code of the traced program; 128 plus the signal number when it is killed by a signal; 126 when tracing cannot start; 127 when the command cannot be run (ohpcd-hue `runtime/hue_init.c:273-283`, `:307-316`). A failed step is not retried automatically (section 6) |
-| Cleanup | `hue-init` sets `PTRACE_O_EXITKILL`: when it exits, the traced processes end with it (ohpcd-hue `runtime/hue_init.c:289-295`). When the Runner times out or cancels, it ends the whole process group, and `hue-init` is in it |
+| Failure and retry | The exit code is that of `hue-init`: the exit code of the traced program; 128 plus the signal number when it is killed by a signal; 126 when tracing cannot start; 127 when the command cannot be run (ohpcd-hue `runtime/hue_init.c:352-362`, `:307-316`). A failed step is not retried automatically (section 6) |
+| Cleanup | `hue-init` sets `PTRACE_O_EXITKILL`: when it exits, the traced processes end with it (ohpcd-hue `runtime/hue_init.c:368-375`). When the Runner times out or cancels, it ends the whole process group, and `hue-init` is in it |
 | Reproducibility | The files a step sees all come from the image directory and the job directory; `PATH` contains only the tools in the image plus `/bin` and `/usr/bin`. The environment variables are set according to the table below, the same way every time |
 
 **How a step runs in the HUE environment.** The Runner writes each `run` step to a script file and hands it to a shell (ohpcd-runner `docs/job-runtime.zh-CN.md:72`). In the HUE environment this command line becomes `hue-init /bin/sh -e <script>`: `hue-init` starts, and when `execvp` runs `/bin/sh` the path is translated into the image (ohpcd-hue `docs/how-it-works.zh-CN.md:93`), so what actually runs is the signed shell in the image. When the shell reads the script file, the script is in the Runner's task directory, its path starts with the real home directory on the device and is not translated (`docs/how-it-works.zh-CN.md:89`), so it can be read.
@@ -559,7 +559,7 @@ Each item gives more than two candidates and compares their scope of change, ris
 
 #### 5.2.1 HUE-wrapped steps need ptrace, while job steps are wrapped with seal
 
-Background: seal sets `PR_SET_NO_NEW_PRIVS` in every job step and installs a seccomp filter that makes `ptrace`, `process_vm_readv`, `process_vm_writev` and `pidfd_getfd` return `EPERM`; the filter is inherited across `exec` (ohpcd-runner `docs/architecture.zh-CN.md:163-165`). `hue-init` calls `PTRACE_TRACEME` when it starts and exits with 126 if that fails (ohpcd-hue `runtime/hue_init.c:273-276`). So `hue-init` cannot work inside a step wrapped with seal.
+Background: seal sets `PR_SET_NO_NEW_PRIVS` in every job step and installs a seccomp filter that makes `ptrace`, `process_vm_readv`, `process_vm_writev` and `pidfd_getfd` return `EPERM`; the filter is inherited across `exec` (ohpcd-runner `docs/architecture.zh-CN.md:163-165`). `hue-init` calls `PTRACE_TRACEME` when it starts and exits with 126 if that fails (ohpcd-hue `runtime/hue_init.c:352-356`). So `hue-init` cannot work inside a step wrapped with seal.
 
 | Candidate | Approach | Scope of change | Risk | Effect on the existing security measures |
 |---|---|---|---|---|

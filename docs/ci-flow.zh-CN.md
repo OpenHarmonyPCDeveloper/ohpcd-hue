@@ -3,7 +3,7 @@
 [English](ci-flow.md) | [简体中文](ci-flow.zh-CN.md)
 
 <!--
-依据的版本（2026-12-30 核对）：ohpcd-hue 2509ec2；ohpcd-runner e08e537；polaristerm ca81710（含 a716166 对下载函数的改动）；ohpcd-artifacts 8fda841；
+依据的版本（2026-12-30 核对）：ohpcd-hue 5976cbe；ohpcd-runner e08e537；polaristerm ca81710（含 a716166 对下载函数的改动）；ohpcd-artifacts 8fda841；
 ohpcd-ci 593fa51；ohpcd-kernel 3c0779f；平台门户 91678fc1；公司总体架构仓库 2026-12-29 的记录。文中「依据」写成「仓库 路径:行号」，行号指核对时该版本的行号。
 出自公司总体架构仓库的依据只写「公司总体架构仓库的决定记录」这类说法，不写它的文件名和行号。
 其他产品线的答复（2026-12-30，在本线任务 OPE-901 下）都是对方只读代码得到的，没有在设备上运行；本文引用时注明来源和提交号。
@@ -232,8 +232,8 @@ ohpcd-ci 593fa51；ohpcd-kernel 3c0779f；平台门户 91678fc1；公司总体�
 | 输入 | 部署记录；Runner 写好的步骤脚本（ohpcd-runner `internal/executor/ciactions.go:84`） |
 | 输出 | 步骤的标准输出、标准错误和退出码，都由 Runner 收集 |
 | 凭证 | 步骤需要的凭据由 Runner 直接放进这一步的环境变量（ohpcd-runner `docs/architecture.zh-CN.md:88`），不经过 HUE 引擎，也不写进部署记录或环境描述 |
-| 失败与重试 | 退出码是 `hue-init` 的退出码：被跟踪程序的退出码；被信号终止时是 128 加信号编号；无法开始跟踪是 126；无法运行命令是 127（ohpcd-hue `runtime/hue_init.c:273-283`、`:307-316`）。步骤失败不自动重试（第 6 节） |
-| 清理 | `hue-init` 设置了 `PTRACE_O_EXITKILL`：它退出时，被跟踪的进程随之结束（ohpcd-hue `runtime/hue_init.c:289-295`）。Runner 超时或取消时结束整个进程组，`hue-init` 在其中 |
+| 失败与重试 | 退出码是 `hue-init` 的退出码：被跟踪程序的退出码；被信号终止时是 128 加信号编号；无法开始跟踪是 126；无法运行命令是 127（ohpcd-hue `runtime/hue_init.c:352-362`、`:307-316`）。步骤失败不自动重试（第 6 节） |
+| 清理 | `hue-init` 设置了 `PTRACE_O_EXITKILL`：它退出时，被跟踪的进程随之结束（ohpcd-hue `runtime/hue_init.c:368-375`）。Runner 超时或取消时结束整个进程组，`hue-init` 在其中 |
 | 复现 | 步骤看到的文件都来自镜像目录和作业目录；`PATH` 里只有镜像里的工具和 `/bin`、`/usr/bin`。环境变量按下面的表设置，每一次都相同 |
 
 **步骤怎样在 HUE 环境里运行。** Runner 把每一步的 `run` 写成脚本文件，交给 shell 执行（ohpcd-runner `docs/job-runtime.zh-CN.md:72`）。在 HUE 环境里，这条命令行变成 `hue-init /bin/sh -e <脚本>`：`hue-init` 启动，`execvp` 运行 `/bin/sh` 时路径被翻译进镜像（ohpcd-hue `docs/how-it-works.zh-CN.md:93`），实际运行的是镜像里带签名的 shell。shell 读脚本文件时，脚本在 Runner 的任务目录里，路径以设备上真实的主目录开头，不被翻译（`docs/how-it-works.zh-CN.md:89`），所以读得到。
@@ -555,7 +555,7 @@ Runner 在作业开始前调用不带 `--verify` 的查询，取得第 3.5 节�
 
 #### 5.2.1 HUE 包装的步骤需要 ptrace，而作业步骤经 seal 包装
 
-背景：seal 在每个作业步骤里设置 `PR_SET_NO_NEW_PRIVS` 并安装 seccomp 过滤器，让 `ptrace`、`process_vm_readv`、`process_vm_writev`、`pidfd_getfd` 返回 `EPERM`；过滤器随 `exec` 继承（ohpcd-runner `docs/architecture.zh-CN.md:163-165`）。`hue-init` 启动时调用 `PTRACE_TRACEME`，失败就以 126 退出（ohpcd-hue `runtime/hue_init.c:273-276`）。所以经 seal 包装的步骤里 `hue-init` 不能工作。
+背景：seal 在每个作业步骤里设置 `PR_SET_NO_NEW_PRIVS` 并安装 seccomp 过滤器，让 `ptrace`、`process_vm_readv`、`process_vm_writev`、`pidfd_getfd` 返回 `EPERM`；过滤器随 `exec` 继承（ohpcd-runner `docs/architecture.zh-CN.md:163-165`）。`hue-init` 启动时调用 `PTRACE_TRACEME`，失败就以 126 退出（ohpcd-hue `runtime/hue_init.c:352-356`）。所以经 seal 包装的步骤里 `hue-init` 不能工作。
 
 | 候选 | 做法 | 改动范围 | 风险 | 对现有安全措施的影响 |
 |---|---|---|---|---|
