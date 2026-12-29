@@ -13,7 +13,7 @@ directory or the private directory of a job.
 
 | Output | Source file | What it does |
 |---|---|---|
-| `hue-init` | `runtime/hue_init.c` | Starts a program as `hue-init <command> [args...]`, traces it and its child processes with ptrace, and rewrites the path arguments of system calls when a call is entered. |
+| `hue-init` | `runtime/hue_init.c`, `runtime/hue_path.c` | Starts a program as `hue-init <command> [args...]`, traces it and its child processes with ptrace, and rewrites the path arguments of system calls when a call is entered. `runtime/hue_path.c` holds the path translation part. |
 | `libhueshim.so` | `runtime/hue_shim.c` | Interposes 26 C library functions that deal with files, directories and running programs, and rewrites the paths they are given. |
 
 [How it works](docs/how-it-works.md) lists the translation rules, the system
@@ -46,21 +46,35 @@ cache and from a download have to have the recorded SHA-256.
 | [docs/build.md](docs/build.md) | Requirements, build, check, sign | English, [简体中文](docs/build.zh-CN.md) |
 | [docs/how-it-works.md](docs/how-it-works.md) | Translation rules, system calls, interposed functions, directory conventions of an image | English, [简体中文](docs/how-it-works.zh-CN.md) |
 | [docs/image-spec.md](docs/image-spec.md) | Platform constraints, image format, build flow | English, [简体中文](docs/image-spec.zh-CN.md) |
+| [docs/architecture.md](docs/architecture.md) | What the runtime consists of, how it runs, its agreements with PolarisTerm, and its known limits | English, [简体中文](docs/architecture.zh-CN.md) |
+| [docs/testing.md](docs/testing.md) | Test plan: the checks that exist, the test cases, suggestions for continuous integration | English, [简体中文](docs/testing.zh-CN.md) |
+| [docs/requirements.md](docs/requirements.md) | Product description and requirements of HUE | English, [简体中文](docs/requirements.zh-CN.md) |
+| [docs/release.md](docs/release.md) | Release process, artifacts, version numbers and changelog | English, [简体中文](docs/release.zh-CN.md) |
+| [docs/fix-plan.md](docs/fix-plan.md) | Fix plan for the defects and limits of the runtime | English, [简体中文](docs/fix-plan.zh-CN.md) |
 
 ## Layout
 
 | Path | Content |
 |---|---|
 | [`runtime/`](runtime/) | The three C source files and one header file |
+| [`runtime/hue_path.c`](runtime/hue_path.c) | The path translation part of `hue-init`: the translation rules and the reading of the configuration |
+| [`runtime/hue_path.h`](runtime/hue_path.h) | Its header file |
 | [`scripts/build.sh`](scripts/build.sh) | Build, check and sign |
+| [`scripts/test_host.sh`](scripts/test_host.sh) | Host-side unit tests and syntax checks; needs only gcc |
+| [`tests/`](tests/) | The host-side unit tests (`tests/test_hue_path.c`) and the stub header used for the syntax check of `hue-init` |
 | [`docs/`](docs/) | Documentation |
 | [`VERSION`](VERSION) | Version of the repository |
 
 ## Develop
 
+The host-side tests need only gcc, not the OpenHarmony SDK. Run them and the
+scan before you commit:
+
 ```bash
+bash scripts/test_host.sh             # unit tests of the path translation, syntax checks
 scripts/build.sh --check
 python scripts/scan_before_commit.py
+python scripts/check_doc_pairs.py     # the English and Chinese documents have the same sections
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
