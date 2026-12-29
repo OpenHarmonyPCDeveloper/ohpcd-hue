@@ -318,14 +318,20 @@ static void section_3_4(void) {
 
   config_all();
   fwd("E-14", "", "/", 1, image_root, "/");
-  /* 现行行为（F-04）：路径里的 .. 不做规范化。是否修改另行决定 */
+  /* 现行行为（F-04）：其余的 .. 不做规范化，交给内核按物理路径解析。是否修改另行决定 */
   fwd("E-15", "", "/root/../etc/passwd", 1, job_home, "/../etc/passwd");
-  /* 现行行为（F-04）：. 和 .. 在匹配之后原样保留。是否修改另行决定 */
+  /* E-16，按 PB-07 第一步：匹配规则之前先去掉「.」这一段、合并连续的斜杠、去掉紧跟在根后面的「..」，其余的「..」
+   * 保持原样。/./root/.x 先变成 /root/.x，再按 /root 的规则翻译（原来的预期结果是 $IMAGE/./root/.x）；
+   * 新增的输入 /../root/.x 同样变成 /root/.x */
   fwd("E-16", "", "/bin/../x", 1, image_root, "/bin/../x");
-  fwd("E-16", "", "/./root/.x", 1, image_root, "/./root/.x");
+  fwd("E-16", "", "/./root/.x", 1, job_home, "/.x");
   fwd("E-16", "", "/x/../root/.x", 1, image_root, "/x/../root/.x");
-  fwd("E-17", "", "//bin/sh", 1, image_root, "//bin/sh");
-  fwd("E-17", "", "/bin//sh", 1, image_root, "/bin//sh");
+  fwd("E-16", "", "/../root/.x", 1, job_home, "/.x");
+  /* E-17，按 PB-07 第一步：连续的斜杠合成一个（原来的预期结果是 $IMAGE//bin/sh、$IMAGE/bin//sh）；
+   * 新增的输入 /bin//sh/ 说明结尾的斜杠保留 */
+  fwd("E-17", "", "//bin/sh", 1, image_root, "/bin/sh");
+  fwd("E-17", "", "/bin//sh", 1, image_root, "/bin/sh");
+  fwd("E-17", "", "/bin//sh/", 1, image_root, "/bin/sh/");
 
   /* E-18，按 PB-12：翻译结果放不进缓冲区时不截断，改为不改写——返回 0、输出原路径，并向标准错误打印一行日志。
    * 原来的现行行为（F-06）是 4090 个字符的路径返回 1、输出被截断成 4095 个字符。

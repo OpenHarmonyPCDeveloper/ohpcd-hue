@@ -58,10 +58,52 @@ static int emit(const char *orig, char *out, size_t outsz, const char *prefix, c
   return too_long(orig, out, outsz);
 }
 
+/* 规范化的第一步（PB-07）：只做三件不改变路径所指文件的事——去掉「.」这一段（/./root 变成 /root）、把连续的斜杠
+ * 合成一个（//bin/sh 变成 /bin/sh）、去掉紧跟在根后面的「..」（/../root 变成 /root）。其余的「..」保持原样，
+ * 留给按目录逐段解析；结尾的斜杠也保留。src 以 / 开头。结果写进 dst（大小 size）：放得下返回 1；放不下返回 0，
+ * 这时 dst 的内容不能用 */
+static int normalize(const char *src, char *dst, size_t size) {
+  size_t n = 0;             /* dst 里已有的字符数 */
+  const char *p = src;
+  int trailing = 0;         /* src 以斜杠结尾 */
+  while (*p) {
+    while (*p == '/') p++;                       /* 连续的斜杠合成一个 */
+    if (!*p) { trailing = 1; break; }
+    const char *q = p;                           /* 这一段到下一个斜杠或结尾 */
+    while (*q && *q != '/') q++;
+    size_t len = (size_t)(q - p);
+    int dot = len == 1 && p[0] == '.';
+    int dotdot = len == 2 && p[0] == '.' && p[1] == '.';
+    /* 去掉「.」；「..」只在它前面还没有别的段（也就是紧跟在根后面）时去掉 */
+    if (dot || (dotdot && n == 0)) { p = q; continue; }
+    if (n + len + 2 > size) return 0;
+    dst[n++] = '/';
+    memcpy(dst + n, p, len);
+    n += len;
+    p = q;
+  }
+  if (n == 0) {                                 /* 根目录：/、//、/.、/.. 都是它 */
+    if (size < 2) return 0;
+    dst[n++] = '/';
+  }
+  if (trailing && n > 1) {
+    if (n + 2 > size) return 0;
+    dst[n++] = '/';
+  }
+  dst[n] = '\0';
+  return 1;
+}
+
 /* 路径翻译核心（返回 1=有改写）。翻译结果放不进 out 时不改写，返回 0（PB-12） */
-int translate_path(const char *orig, char *out, size_t outsz) {
+int translate_path(const char *raw, char *out, size_t outsz) {
   out[0] = '\0';
-  if (!orig || orig[0] != '/') { snprintf(out, outsz, "%s", orig ? orig : ""); return 0; }
+  if (!raw || raw[0] != '/') { snprintf(out, outsz, "%s", raw ? raw : ""); return 0; }
+
+  /* 匹配规则之前先做不改变所指文件的规范化（PB-07 第一步），之后用 orig 匹配。
+   * 放不进 norm（raw 不短于 PATH_MAX，只有直接调用才会出现）时按原样匹配 */
+  char norm[PATH_MAX];
+  const char *orig = raw;
+  if (normalize(raw, norm, sizeof norm)) orig = norm;
 
   size_t hl = strlen(g_home_real);
 
@@ -72,53 +114,54 @@ int translate_path(const char *orig, char *out, size_t outsz) {
     if (strncmp(rel, "/usr/local", 10) == 0 && (rel[10] == '\0' || rel[10] == '/')) {
       /* 上层或下层的路径放不进 PATH_MAX 时不改写（PB-12） */
       char up[PATH_MAX], lo[PATH_MAX];
-      if (!join_fits(up, sizeof up, g_ov_upper, rel)) return too_long(orig, out, outsz);
-      if (access(up, F_OK) == 0) return emit(orig, out, outsz, up, "");
+      if (!join_fits(up, sizeof up, g_ov_upper, rel)) return too_long(raw, out, outsz);
+      if (access(up, F_OK) == 0) return emit(raw, out, outsz, up, "");
       /* lower=镜像 rootfs 直连（曾误拼 /storage/Users/currentUser 中间层——
        * 镜像 COPY 布局在 <root>/usr/local，中间层不存在致 open 恒 ENOENT）。
        * 没有镜像（HUE_IMAGE_ROOT 为空）时不检查下层（PB-18） */
       if (g_image_root[0]) {
-        if (!join_fits(lo, sizeof lo, g_image_root, rel)) return too_long(orig, out, outsz);
-        if (access(lo, F_OK) == 0) return emit(orig, out, outsz, lo, "");
+        if (!join_fits(lo, sizeof lo, g_image_root, rel)) return too_long(raw, out, outsz);
+        if (access(lo, F_OK) == 0) return emit(raw, out, outsz, lo, "");
       }
-      return emit(orig, out, outsz, g_ov_upper, rel);  /* 新文件 → upper */
+      return emit(raw, out, outsz, g_ov_upper, rel);  /* 新文件 → upper */
     }
     /* ~/.hue/ 只读飞地——透传到镜像存储区。没有镜像时这一条不生效，落到下面「其余路径不变」（PB-18） */
     if (g_image_root[0] && strncmp(rel, "/.hue", 5) == 0 && (rel[5] == '\0' || rel[5] == '/')) {
-      return emit(orig, out, outsz, g_image_root, rel + 5);
+      return emit(raw, out, outsz, g_image_root, rel + 5);
     }
     /* 宿主 HOME 其他路径：透传（v9）——容器内可通过 /storage/Users/currentUser
-     * 访问真实 HOME 内容。容器自己的私有 HOME 在 /root（$JOB_HOME）。 */
-    snprintf(out, outsz, "%s", orig);
+     * 访问真实 HOME 内容。容器自己的私有 HOME 在 /root（$JOB_HOME）。
+     * 不改写时 out 里写的是规范化之前的原路径 */
+    snprintf(out, outsz, "%s", raw);
     return 0;
   }
 
   /* /root → Job 私有 HOME（容器 HOME 语义，docker 同款；hueShellEnv 设 HOME=/root） */
   if (strcmp(orig, "/root") == 0 || strncmp(orig, "/root/", 6) == 0) {
-    return emit(orig, out, outsz, g_job_home, orig + 5);
+    return emit(raw, out, outsz, g_job_home, orig + 5);
   }
 
   /* /tmp/ → Job 物理路径 */
   if (strcmp(orig, "/tmp") == 0 || strncmp(orig, "/tmp/", 5) == 0) {
-    return emit(orig, out, outsz, g_job_tmp, orig + 4);
+    return emit(raw, out, outsz, g_job_tmp, orig + 4);
   }
 
   if (g_image_root[0]) {
     /* 镜像根下的路径本身不重复翻译（后面是结尾或 / 才算，PB-17） */
     size_t il = strlen(g_image_root);
     if (strncmp(orig, g_image_root, il) == 0 && (orig[il] == '\0' || orig[il] == '/')) {
-      snprintf(out, outsz, "%s", orig);
+      snprintf(out, outsz, "%s", raw);
       return 0;
     }
     if (strcmp(orig, "/bin") == 0 || strncmp(orig, "/bin/", 5) == 0) {
-      return emit(orig, out, outsz, g_image_root, orig);
+      return emit(raw, out, outsz, g_image_root, orig);
     }
     if (strcmp(orig, "/usr/bin") == 0 || strncmp(orig, "/usr/bin/", 9) == 0) {
-      return emit(orig, out, outsz, g_image_root, orig);
+      return emit(raw, out, outsz, g_image_root, orig);
     }
     if (strncmp(orig, "/usr/local/", 11) == 0) {
       /* 镜像 rootfs 直连（同 /bin 规则；曾误拼 /storage/Users/currentUser 中间层） */
-      return emit(orig, out, outsz, g_image_root, orig);
+      return emit(raw, out, outsz, g_image_root, orig);
     }
   }
 
@@ -134,18 +177,18 @@ int translate_path(const char *orig, char *out, size_t outsz) {
   for (int i = 0; sys_whitelist[i]; i++) {
     size_t wl = strlen(sys_whitelist[i]);
     if (strncmp(orig, sys_whitelist[i], wl) == 0 && (orig[wl] == '\0' || orig[wl] == '/')) {
-      snprintf(out, outsz, "%s", orig);
+      snprintf(out, outsz, "%s", raw);
       return 0;  /* 系统路径透传 */
     }
   }
 
   /* 白名单之外 → 镜像根（含 / 本身） */
   if (g_image_root[0]) {
-    return emit(orig, out, outsz, g_image_root, orig);
+    return emit(raw, out, outsz, g_image_root, orig);
   }
 
   /* 无镜像根配置时透传 */
-  snprintf(out, outsz, "%s", orig);
+  snprintf(out, outsz, "%s", raw);
   return 0;
 }
 

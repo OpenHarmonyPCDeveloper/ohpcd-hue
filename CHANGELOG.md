@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   into `runtime/hue_path.c`, declared in `runtime/hue_path.h`, and add host-side unit
   tests for them (`tests/test_hue_path.c`, run by `scripts/test_host.sh`). The behaviour
   of `hue-init` does not change.
+- Before the translation rules are matched, `translate_path` removes `.` components,
+  consecutive slashes and a `..` that directly follows the root, which does not change
+  the file a path refers to. `/./root/.x` now goes to the job home directory like
+  `/root/.x`, and the translated path of `//bin/sh` no longer contains two slashes.
+  Other `..` components are kept (PB-07, first step).
 
 ### Fixed
 
