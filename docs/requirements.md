@@ -15,8 +15,17 @@ Addition of 2026-12-29: the current state of continuous integration and of the h
 device is updated against 3bc8be7, and the line numbers of `.github/workflows/ci.yml` are those of that commit. Compared
 with 8ee8462, 3bc8be7 does not change the files under `runtime/`, `scripts/build.sh` or `scripts/test_host.sh`, so the
 line numbers that refer to them are unchanged. 3bc8be7 adds content to `CONTRIBUTING.zh-CN.md`; the line numbers that
-refer to it have been checked again against 3bc8be7. This file only describes; it changes no program. Nothing was built with the
-build script or run on a device.
+refer to it have been checked again against 3bc8be7.
+Addition of 2026-12-30: after fix 3.15 of the fix plan (PB-24) was implemented (d5b05ed), when the value of one of the four
+path variables does not fit while the configuration is read, `hue-init` does not start the traced program; it prints one line
+on standard error and exits with 1 (section 3.1, A-04 and A-05). In `runtime/hue_path.c` every function after `load_config`
+has moved down by 22 lines; the line numbers that refer to it have been checked again against d5b05ed. In `runtime/hue_init.c`
+only line 268 changed and the number of lines is the same, so the line numbers that refer to it are unchanged. The Unreleased
+section of `CHANGELOG.md` has one line more (PB-24); the line numbers that refer to it have been checked again against d5b05ed.
+The numbers of test cases and inputs of the host-side unit tests are updated against d5b05ed. Compared
+with 3bc8be7, `scripts/test_host.sh` and `.github/workflows/ci.yml` are unchanged, so the line numbers that refer to them are
+unchanged. This file only describes; it changes no program. Nothing was built with the build
+script or run on a device.
 -->
 
 This document says what HUE is, who uses it, what it can do today, what still has to be done, and which matters wait for the boss (the owner of the ohpcd project group). It states only facts that were checked, each with its basis; what was not verified is listed in section 9.
@@ -77,11 +86,11 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 | No. | Capability | Basis |
 |---|---|---|
 | A-01 | `hue-init`: starts a program as `hue-init <command> [args...]` and traces it and its child processes with ptrace | ohpcd-hue `runtime/hue_init.c:3-13`, `:263-297` |
-| A-02 | 11 path translation rules; only absolute paths are translated | ohpcd-hue `runtime/hue_path.c:98-193`; `docs/how-it-works.zh-CN.md:82-94` |
+| A-02 | 11 path translation rules; only absolute paths are translated | ohpcd-hue `runtime/hue_path.c:120-215`; `docs/how-it-works.zh-CN.md:82-94` |
 | A-03 | Handles 11 system calls that take a path argument (for `symlinkat` no argument is rewritten); translates the path back when `getcwd` returns | ohpcd-hue `runtime/hue_init.c:234-261`, `:214-231`; `docs/how-it-works.zh-CN.md:45-60` |
-| A-04 | 5 environment variables: `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP`, `HUE_HOME_REAL`, `HUE_TRACE_DEBUG` | ohpcd-hue `runtime/hue_path.c:25-39`; `docs/how-it-works.zh-CN.md:110-116` |
-| A-05 | Exit codes: that of the traced program; 128 plus the signal number when it is killed by a signal; 126 when tracing cannot start; 127 when the command cannot be run | ohpcd-hue `runtime/hue_init.c:273-282`, `:307-316` |
-| A-06 | Debug log switch `HUE_TRACE_DEBUG`: off when it is not set, empty or `0`; any other value turns it on, and every rewrite is then printed to standard error | ohpcd-hue `runtime/hue_path.c:36-38`; `runtime/hue_init.c:159` |
+| A-04 | 5 environment variables: `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP`, `HUE_HOME_REAL`, `HUE_TRACE_DEBUG`. When the value of one of the first four, together with its terminating null, does not fit in `PATH_MAX` (4096) bytes, it is not read in: for each variable whose value does not fit, `hue-init` prints one line on standard error, `[hue] <variable name> is too long, not started`, exits with 1 and does not start the traced program. The limits are 4084 bytes for `HUE_JOB_HOME` (`/.hue-upper` is appended to it) and 4095 bytes for the other three | ohpcd-hue `runtime/hue_path.c:25-61`; `runtime/hue_init.c:268`; `docs/how-it-works.zh-CN.md:110-116` |
+| A-05 | Exit codes: that of the traced program; 128 plus the signal number when it is killed by a signal; 126 when tracing cannot start; 127 when the command cannot be run; 1 when a configuration value does not fit — the traced program has not been started then, and one line on standard error names the variable (A-04). When the traced program itself exits with 1, the exit code is also 1; the difference is whether that line is on standard error | ohpcd-hue `runtime/hue_init.c:268`, `:273-282`, `:307-316`; `runtime/hue_path.c:25-61` |
+| A-06 | Debug log switch `HUE_TRACE_DEBUG`: off when it is not set, empty or `0`; any other value turns it on, and every rewrite is then printed to standard error | ohpcd-hue `runtime/hue_path.c:57-59`; `runtime/hue_init.c:159` |
 | A-07 | `libhueshim.so`: interposes 26 libc functions in the `LD_PRELOAD` way, with path mapping, a deny list and an overlay | ohpcd-hue `runtime/hue_shim.c:74-148`, `:181-421`; `scripts/build.sh:110-111` |
 | A-08 | Build, check and sign script: cross-compiles the two outputs, checks their architecture, type, needed libraries and exported symbols; `--sign` signs `hue-init` and reads the signature back | ohpcd-hue `scripts/build.sh:54-62`, `:125-188`, `:204-258` |
 | A-09 | Every build writes `dist/SHA256SUMS` | ohpcd-hue `scripts/build.sh:288-295` |
@@ -128,13 +137,13 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 | C-05 | After a build the "image is registered in the HUE repository", and images can be fetched again from the repository | There is no such repository; images are only recorded in the local `meta/images.json` | ohpcd-hue `docs/image-spec.zh-CN.md:129`, `:150`; polaristerm `src/main/hue.ts:56`, `:102-104` |
 | C-06 | Image metadata is `meta/manifest.json`, containing the tag, creation time, tool list and signature digest | PolarisTerm records `meta/images.json`; its fields have no tool list and no signature digest | ohpcd-hue `docs/image-spec.zh-CN.md:50`; polaristerm `src/main/hue.ts:31-42`, `:56` |
 | C-07 | Images are stored in `/data/storage/el2/base/files/hue/roots/<id>/` on the device and in `.hue/<tag>/` in the user's home directory | The code of PolarisTerm keeps images under `hue/` in the application data directory, and the private directory of an interactive environment is `shells/<tag>` inside it; the two disagree, and it is unresolved | ohpcd-hue `docs/image-spec.zh-CN.md:55-62`; polaristerm `src/main/index.ts:1577`; `src/main/hue.ts:524`, `:842`; the records of the company's overall architecture repository |
-| C-08 | The path translation table says "the rest: pass through, original path" | The code translates every other path outside the system directory whitelist into the image root | ohpcd-hue `docs/image-spec.zh-CN.md:93`; `runtime/hue_path.c:168-188` |
+| C-08 | The path translation table says "the rest: pass through, original path" | The code translates every other path outside the system directory whitelist into the image root | ohpcd-hue `docs/image-spec.zh-CN.md:93`; `runtime/hue_path.c:190-210` |
 | C-09 | The application data directory is "blocked" and access returns `EACCES`; "application sandbox: blocked (not accessible)" | `hue-init` has no blocking logic; a deny list exists only in the shim | ohpcd-hue `docs/image-spec.zh-CN.md:92`, `:141`; `runtime/hue_shim.c:43-47`, `:77`; `runtime/hue_init.c` and `runtime/hue_path.c` (no deny list in either file) |
-| C-10 | Overlay: read, copy-on-write, whiteout, merged directory listing | `hue-init` only does "use the upper layer if it has the path, otherwise the image if it has it, otherwise write to the upper layer"; copy-on-write, whiteout and merged listing exist only in the shim | ohpcd-hue `docs/image-spec.zh-CN.md:95-103`; `runtime/hue_path.c:110-127`; `runtime/hue_shim.c:85-148`, `:335-400` |
-| C-11 | Tamper protection: write permission removed after deployment; `~/.hue` is a read-only area that the runtime refuses to write to; sha256 is checked when an image is activated | None of these are in the code of this repository; `hue-init` only maps the path of `~/.hue` | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`; `runtime/hue_path.c:128-131` |
+| C-10 | Overlay: read, copy-on-write, whiteout, merged directory listing | `hue-init` only does "use the upper layer if it has the path, otherwise the image if it has it, otherwise write to the upper layer"; copy-on-write, whiteout and merged listing exist only in the shim | ohpcd-hue `docs/image-spec.zh-CN.md:95-103`; `runtime/hue_path.c:132-149`; `runtime/hue_shim.c:85-148`, `:335-400` |
+| C-11 | Tamper protection: write permission removed after deployment; `~/.hue` is a read-only area that the runtime refuses to write to; sha256 is checked when an image is activated | None of these are in the code of this repository; `hue-init` only maps the path of `~/.hue` | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`; `runtime/hue_path.c:150-153` |
 | C-12 | Basic tools are "copies of the device's system binaries", then signed | A code comment in PolarisTerm records the opposite measurement: copies of system binaries cannot be executed | ohpcd-hue `docs/image-spec.zh-CN.md:68`; polaristerm `src/main/hue.ts:1343-1345`, `:1265-1267` |
-| C-13 | Change log | Only the template and an Unreleased section (recording the split and batch 1); there is no entry for 0.1.0 | ohpcd-hue `CHANGELOG.md:1-46` |
-| C-14 | Tests of the runtime | The path translation part has unit tests: `tests/test_hue_path.c` is compiled and run with gcc by `scripts/test_host.sh`; at 8ee8462 it has 58 test cases with 167 inputs and covers the reading of the configuration and the path translation (including the reverse translation used by `getcwd`), but not the tracing part. At 3bc8be7 continuous integration runs these tests as well; their result on the hosted runner has not been seen yet | ohpcd-hue `tests/test_hue_path.c`; `scripts/test_host.sh:64-78`; `.github/workflows/ci.yml:28` |
+| C-13 | Change log | Only the template and an Unreleased section (recording the split, the changes of batch 1 and PB-24); there is no entry for 0.1.0 | ohpcd-hue `CHANGELOG.md:1-51` |
+| C-14 | Tests of the runtime | The path translation part has unit tests: `tests/test_hue_path.c` is compiled and run with gcc by `scripts/test_host.sh`; at d5b05ed it has 61 test cases with 192 inputs and covers the reading of the configuration (including the return value and the line written to standard error when a value does not fit) and the path translation (including the reverse translation used by `getcwd`), but not the tracing part. At 3bc8be7 continuous integration runs these tests as well; their result on the hosted runner has not been seen yet | ohpcd-hue `tests/test_hue_path.c`; `scripts/test_host.sh:64-78`; `.github/workflows/ci.yml:28` |
 
 The places where the image specification disagrees with the code are being reviewed separately by the architect; this section only lists the comparison.
 
@@ -182,7 +191,7 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 - Description: translate absolute paths into the image directory or the job's private directory by the 11 rules in section 2.4 of the how-it-works document; relative paths are not rewritten.
 - Acceptance criteria: every rule has at least one automated test case; the rule table in the how-it-works document corresponds to the code rule by rule; the rule table in section 4 of the image specification agrees with the code.
-- Basis: ohpcd-hue `runtime/hue_path.c:98-193`; `docs/how-it-works.zh-CN.md:82-94`; `docs/image-spec.zh-CN.md:82-93` (disagrees with the code, see C-08 and C-09).
+- Basis: ohpcd-hue `runtime/hue_path.c:120-215`; `docs/how-it-works.zh-CN.md:82-94`; `docs/image-spec.zh-CN.md:82-93` (disagrees with the code, see C-08 and C-09).
 
 **REQ-03 Coverage of system calls**　Priority: Should　Status: Partly
 
@@ -252,7 +261,7 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 - Description: every release updates `VERSION` and `CHANGELOG.md`.
 - Acceptance criteria: `CHANGELOG.md` has an entry for 0.1.0; every later release has an entry.
-- Basis: ohpcd-hue `VERSION:1`; `CHANGELOG.md:1-46`.
+- Basis: ohpcd-hue `VERSION:1`; `CHANGELOG.md:1-51`.
 
 **REQ-14 Distribution**　Priority: Must　Status: Partly (waits for the boss's decision, see section 8.3)
 
@@ -300,7 +309,7 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 **REQ-21 Tests of the runtime**　Priority: Must　Status: Partly
 
-- Description: the reading of the configuration, the path translation rules and the reverse translation used by `getcwd` have unit tests (`tests/test_hue_path.c`, compiled and run with gcc by `scripts/test_host.sh`; no DevEco Studio is needed; at 8ee8462 it has 58 test cases with 167 inputs). The tracing part (the rewriting when a system call is entered, writing back when `getcwd` returns, exit codes, signals, child processes) has no automated tests yet; they have to be compiled on a computer that has DevEco Studio and run on a device.
+- Description: the reading of the configuration (including the cases where a value does not fit, in which `load_config` returns a non-zero value and prints one line, E-28 to E-30), the path translation rules and the reverse translation used by `getcwd` have unit tests (`tests/test_hue_path.c`, compiled and run with gcc by `scripts/test_host.sh`; no DevEco Studio is needed; at d5b05ed it has 61 test cases with 192 inputs). The tracing part (the rewriting when a system call is entered, writing back when `getcwd` returns, exit codes, signals, child processes) has no automated tests yet; they have to be compiled on a computer that has DevEco Studio and run on a device.
 - Acceptance criteria: every translation rule has a test case (done); the tests can be run with one command (met for the path translation part: `scripts/test_host.sh`); the tracing part has automated test cases on a device; continuous integration runs the host-side tests (added to the continuous integration configuration; their result on the hosted runner has not been seen yet); the test results are written into the pull request.
 - Basis: ohpcd-hue `tests/test_hue_path.c`; `scripts/test_host.sh:64-78`; `.github/workflows/ci.yml:28` (continuous integration runs the host-side tests and does not compile).
 
@@ -311,9 +320,9 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 **REQ-23 Logging and troubleshooting**　Priority: Should　Status: Partly
 
-- Description: the debug log of `hue-init` has a switch; when the translated path does not fit, or when the path is so long that no terminating null is found within `PATH_MAX`, the path is not rewritten and one line is printed on standard error (not controlled by the switch); the host application can match a job with its log; common problems have troubleshooting notes.
+- Description: the debug log of `hue-init` has a switch; when the translated path does not fit, or when the path is so long that no terminating null is found within `PATH_MAX`, the path is not rewritten and one line is printed on standard error (not controlled by the switch); when a configuration value does not fit, the traced program is not started and one line naming the variable is printed on standard error (A-04, A-05); the host application can match a job with its log; common problems have troubleshooting notes.
 - Acceptance criteria: with the switch on, every path rewrite can be seen; a job's output and exit code can be looked up in the host application; the troubleshooting document covers problems such as "a file of the image cannot be seen" and "the terminal fails to start".
-- Basis: ohpcd-hue `runtime/hue_path.c:36-38`, `:47-53`; `runtime/hue_init.c:145-149`, `:159`; polaristerm `src/main/hue.ts:766-768`, `:797-810`, `:1559`; `docs/troubleshooting.zh-CN.md:43`, `:72-77`.
+- Basis: ohpcd-hue `runtime/hue_path.c:57-59`, `:69-75`; `runtime/hue_init.c:145-149`, `:159`; polaristerm `src/main/hue.ts:766-768`, `:797-810`, `:1559`; `docs/troubleshooting.zh-CN.md:43`, `:72-77`.
 
 **REQ-24 Statement of boundaries**　Priority: Must　Status: Partly (whether HUE is to be a security boundary waits for the boss's decision, see section 8.5)
 
@@ -334,7 +343,7 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 Going by the existing documentation and code, HUE does not promise the following today.
 
 - **It is not a security boundary.** A HUE environment runs with the application's own permissions and uses no mount points, overlay file system or chroot; a program can see the files of an image because `hue-init` rewrites the path arguments of the system calls it issues (polaristerm `docs/security.zh-CN.md:108`). The help text that PolarisTerm writes into the environment also says that the process table of the device is visible inside the environment, that there are no CPU or memory quotas, and that the network uses the device's network stack directly (polaristerm `src/main/hue.ts:891-893`).
-- **It does not isolate the home directory.** A path that starts with the real home directory is left untranslated except under `usr/local` and `.hue`; when `HUE_IMAGE_ROOT` is not set, `.hue` is left untranslated too (ohpcd-hue `runtime/hue_path.c:128-136`). In an interactive terminal `HOME` is the real `HOME` of the device (polaristerm `src/main/hue.ts:853`); in a one-off job `HOME` is the job's private directory (polaristerm `src/main/hue.ts:677`, `:763`).
+- **It does not isolate the home directory.** A path that starts with the real home directory is left untranslated except under `usr/local` and `.hue`; when `HUE_IMAGE_ROOT` is not set, `.hue` is left untranslated too (ohpcd-hue `runtime/hue_path.c:150-158`). In an interactive terminal `HOME` is the real `HOME` of the device (polaristerm `src/main/hue.ts:853`); in a one-off job `HOME` is the job's private directory (polaristerm `src/main/hue.ts:677`, `:763`).
 - **Only absolute paths are translated.** Relative paths are not rewritten (ohpcd-hue `docs/how-it-works.zh-CN.md:65`).
 - **Only the listed system calls are handled.** System calls outside the table in section 2.2 of the how-it-works document are not processed (ohpcd-hue `docs/how-it-works.zh-CN.md:43`).
 - **The original path is kept when the scratch area cannot be written.** When the translated path cannot be written onto the stack of the traced process, the program continues with its original path (ohpcd-hue `docs/how-it-works.zh-CN.md:66`).
@@ -554,7 +563,8 @@ The "Corresponding sections" at the end of each item say where the same matter i
 
 ## 9. What has not been verified
 
-- This round only read code and documents, and ran the host-side `scripts/test_host.sh` on the local machine (58 test cases passed); nothing was built with the build script or run on a device.
+- The checks for this document only read code and documents, and ran the host-side `scripts/test_host.sh` on the local machine (in the first round it passed at 8ee8462; on 2026-12-30 it was run at d5b05ed and all 61 test cases with 192 inputs passed); nothing was built with the build script or run on a device.
+- That `hue-init` exits with 1 and does not start the traced program when a configuration value does not fit (A-04, A-05) rests on the code (`runtime/hue_init.c:268`). The host-side unit tests cover the return value of `load_config` and the line it writes to standard error, not the `main` of `hue-init`. On 2026-12-30 `hue-init` was compiled on the local machine with `tests/stub/asm/ptrace.h` in place of the real header and run there (x86_64 host, not the target platform): with a value that does not fit it printed that line, exited with 1 and did not start the traced program; it has not been run on a device.
 - Whether the SHA-256 values recorded in `deps/hue.json` of PolarisTerm correspond to a build of the current source of this repository has not been verified.
 - Whether `libhueshim.so` takes effect on this platform when loaded in the `LD_PRELOAD` way rests on documentation and code comments; it was not measured.
 - Section 1 of the image specification says its platform constraints are "all confirmed by measurement"; this document cites those constraints and did not verify them again.
