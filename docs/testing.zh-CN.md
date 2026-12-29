@@ -2,7 +2,7 @@
 
 [English](testing.md) | [简体中文](testing.zh-CN.md)
 
-本文盘点 ohpcd-hue 现有的测试，说明每一类检查能在哪里做、现在能不能做，列出从代码和文档推导出的测试用例，以及测试工具和持续集成方面的建议。对象是版本 0.1.0（`VERSION` 文件）之后的 main 分支：路径转换部分已经拆到 `runtime/hue_path.c`，[修复方案](fix-plan.zh-CN.md)批次 1 的七项修复已经合并（`CHANGELOG.md` 的 Unreleased 一节）。依据是 `runtime/hue_path.c`、`runtime/hue_init.c`、`runtime/hue_shim.c`、`tests/test_hue_path.c`、`scripts/test_host.sh`、`scripts/build.sh`、`scripts/scan_before_commit.py`、`scripts/scan_before_commit_test.py`、`.github/workflows/ci.yml` 和 `docs/` 下的构建、工作原理、镜像规范三份文档；路径相对于仓库根目录，「文件:行号」是 2026-12-29 这一天的 main 分支上的行号。涉及 PolarisTerm 的地方依据它的 `src/main/hue.ts` 和 `docs/known-limitations.zh-CN.md`。
+本文盘点 ohpcd-hue 现有的测试，说明每一类检查能在哪里做、现在能不能做，列出从代码和文档推导出的测试用例，以及测试工具和持续集成方面的建议。对象是版本 0.1.0（`VERSION` 文件）之后的 main 分支：路径转换部分已经拆到 `runtime/hue_path.c`，[修复方案](fix-plan.zh-CN.md)批次 1 的七项修复已经合并（`CHANGELOG.md` 的 Unreleased 一节）。依据是 `runtime/hue_path.c`、`runtime/hue_init.c`、`runtime/hue_shim.c`、`tests/test_hue_path.c`、`scripts/test_host.sh`、`scripts/build.sh`、`scripts/scan_before_commit.py`、`scripts/scan_before_commit_test.py`、`scripts/check_doc_pairs.py`、`tests/helper/hue-test-helper.c`、`.github/workflows/ci.yml` 和 `docs/` 下的构建、工作原理、镜像规范三份文档；路径相对于仓库根目录，「文件:行号」是 2026-12-29 这一天的 main 分支上的行号。涉及 PolarisTerm 的地方依据它的 `src/main/hue.ts` 和 `docs/known-limitations.zh-CN.md`。
 
 本文只写核实过的内容：在本机运行命令得到的结果写明命令和退出码（第 1.3 节、第 4.1 节）；路径转换部分的用例由 `scripts/test_host.sh` 在本机运行 `tests/test_hue_path.c` 核对，预期结果以测试程序里的写法为准（第 3.1 节）；其余由代码推导的结论都标明「按代码推导」；没有核实的写在预期结果里，并汇总在第 8 节。本文不给出可以直接利用的攻击步骤：涉及越出预期目录的输入，只写翻译函数的输出，以及它与文档是否一致。
 
@@ -13,20 +13,18 @@
 - `scripts/test_host.sh` 是宿主侧的测试入口，在本机用 gcc 做两件事，不需要 DevEco Studio，也不下载任何东西。第一，编译 `runtime/hue_path.c` 和单元测试 `tests/test_hue_path.c` 并运行编译出的测试程序：测的是读配置、正向翻译 `translate_path` 和反向翻译 `reverse_translate`，共 58 个用例、167 个输入，编号与本文第 3.3–3.6 节和第 3.11 节的 D-03 对应，预期结果按现行代码写成。它不覆盖 `runtime/hue_init.c` 里的 ptrace 跟踪部分：系统调用参数的改写、`getcwd` 返回时的处理、退出码、信号和子进程都不在其中。第二，用桩头文件 `tests/stub/asm/ptrace.h` 顶替 aarch64 的 `asm/ptrace.h`，对 `runtime/hue_init.c` 做语法检查；这只说明语法没有问题，不能代替目标工具链上的编译。
 - 提交前扫描脚本自带 13 个测试（`scripts/scan_before_commit_test.py`，13 个 `test_` 方法），在一个临时的 git 仓库里核对扫描脚本报出什么。它们测的是扫描脚本本身，不是运行时。
 - `scripts/build.sh --check` 核对编译产物：架构、类型、依赖的共享库、导出的动态符号和符号表（`scripts/build.sh:125–188`）。它只在有 DevEco Studio 的电脑上能运行，而且要先有产物。
-- 持续集成（`.github/workflows/ci.yml:20–22`）运行三条命令：`bash -n scripts/build.sh`、`bash scripts/build.sh --help`、`python scripts/scan_before_commit.py --all`。
+- 持续集成（`.github/workflows/ci.yml:20–32`）运行十条命令，不编译：`bash -n scripts/build.sh`、`bash scripts/build.sh --help`、三条退出码核对（`-h` 应以 0 结束、`--no-such-option` 应以 2 结束、`--check` 在没有 DevEco Studio 的机器上应以 4 结束；退出码不对时那一步失败）、`python scripts/scan_before_commit.py --all`、`python scripts/scan_before_commit_test.py`、`bash scripts/test_host.sh`、`gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c`（警告只报告）和 `python scripts/check_doc_pairs.py`。
 
 ### 1.2 仓库里没有的测试
 
 - `runtime/hue_init.c` 的 ptrace 部分没有任何测试：系统调用参数的改写、`getcwd` 返回时的处理、退出码、信号处理、子进程跟踪都没有被自动核对过，只写在 `docs/how-it-works.zh-CN.md` 里。路径转换部分（`runtime/hue_path.c`）已有单元测试（第 1.1 节）；`runtime/hue_init.c` 只有语法检查。
 - `runtime/hue_shim.c` 没有任何测试。
-- 持续集成不编译（`.github/workflows/ci.yml:17–19` 的注释说明了原因：托管运行机上没有 DevEco Studio），也不运行 `scripts/test_host.sh`，所以 `runtime/` 下的源文件在持续集成里连语法都没有检查过。把宿主侧测试加进持续集成的改动已经列入开发的任务队列。
-- 扫描脚本的 13 个测试没有在持续集成里运行（`.github/workflows/ci.yml:20–22` 没有这一步）。
-- `scripts/build.sh` 在持续集成里只运行了 `--help`；退出码 2、4、5 的路径没有检查。
-- 没有检查 `docs/` 下中英文文档是否成对、小节是否相同的工具。
+- 持续集成不编译（`.github/workflows/ci.yml:17–19` 的注释说明了原因：托管运行机上没有 DevEco Studio）。它现在运行宿主侧的单元测试和 `runtime/hue_init.c` 的语法检查（用桩头文件，随 `scripts/test_host.sh`）、扫描脚本的测试、垫片 `runtime/hue_shim.c` 的语法检查（两条原有警告只报告）；跟踪部分的行为仍然没有自动检查。
+- `scripts/build.sh` 退出码 5（证书签名的环境变量没有给齐，`scripts/build.sh:223–225`）的路径在持续集成里没有检查；退出码 0、2、4 已经检查（第 1.1 节）。
 
 ### 1.3 本机运行仓库自带命令的结果
 
-本机是 x86_64 的 PC，Ubuntu 26.04.1，Python 3.14.4，gcc 15.2.0，glibc 2.43；没有 clang、aarch64 交叉工具链、qemu-user 和 DevEco Studio。2026-12-29 在仓库根目录（main 分支当天的代码，被跟踪的文件没有改动）运行下面八条命令：
+本机是 x86_64 的 PC，Ubuntu 26.04.1，Python 3.14.4，gcc 15.2.0，glibc 2.43；没有 clang、aarch64 交叉工具链、qemu-user 和 DevEco Studio。2026-12-29 在仓库根目录（main 分支当天的代码，被跟踪的文件没有改动）运行下面九条命令：
 
 | 命令 | 退出码 | 输出要点 |
 |---|---|---|
@@ -36,8 +34,9 @@
 | `bash -n scripts/build.sh` | 0 | 没有输出 |
 | `bash scripts/build.sh --help` | 0 | 标准输出是三行用法（`scripts/build.sh:39–45`） |
 | `bash scripts/build.sh` | 4 | 标准错误：`错误：找不到 DevEco Studio；用环境变量 DEVECO_HOME 指到它的安装目录`（`scripts/build.sh:76`）；没有生成 `dist/` |
-| `python3 scripts/scan_before_commit.py --all` | 0 | `扫描范围：全部被跟踪的文件，共 45 个`，`命中 0 处`。另有三类只列出、不算命中的信息：「测试文件里的示例」10 处，都在 `scripts/scan_before_commit_test.py` 里；「其他地址」5 处，在 2 个文件里；「邮箱」8 处，在 5 个文件里 |
+| `python3 scripts/scan_before_commit.py --all` | 0 | `扫描范围：全部被跟踪的文件，共 47 个`，`命中 0 处`。另有三类只列出、不算命中的信息：「测试文件里的示例」10 处，都在 `scripts/scan_before_commit_test.py` 里；「其他地址」5 处，在 2 个文件里；「邮箱」8 处，在 5 个文件里 |
 | `python3 scripts/scan_before_commit_test.py` | 0 | `Ran 13 tests in 1.746s`，`OK` |
+| `python3 scripts/check_doc_pairs.py` | 0 | `文档配对检查：12 对，0 对不配对` |
 
 运行 `python3 scripts/scan_before_commit_test.py` 会在 `scripts/` 下生成字节码缓存目录 `__pycache__/`（`.gitignore:20` 已把它排除）；运行后已经删除，工作区里没有被跟踪的文件改动。
 
@@ -55,7 +54,7 @@
 
 ### 1.4 提交前扫描的基线
 
-`python3 scripts/scan_before_commit.py --all` 对全部 45 个被跟踪的文件命中 0 处，所以仓库里原有的命中是 0 处，基线清单为空。
+`python3 scripts/scan_before_commit.py --all` 对全部 47 个被跟踪的文件命中 0 处，所以仓库里原有的命中是 0 处，基线清单为空。
 
 ## 2. 可验证性矩阵
 
@@ -94,7 +93,7 @@
 - 本机：第 1.3 节的电脑。
 - 运行位置写 `scripts/test_host.sh`（`tests/test_hue_path.c`）的用例是宿主侧单元测试里的用例，由脚本在本机用 gcc 编译并运行，预期结果以 `tests/test_hue_path.c` 里的写法为准。四个变量都设时，`HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL` 的值依次是脚本建出的临时目录下的 `image`、`job-home`、`job-tmp`、`home-real`；第 2 条规则用到的文件（T-04 到 T-06）在运行时建在这个临时目录里，用完删除（`tests/test_hue_path.c:180–209`、`517–532`）。临时目录不在 `/tmp`、`/root` 之下（E-24；`scripts/test_host.sh:44–60`）。这些用例最初是用一个不在仓库里的临时夹具核对出来的，那是它们的来历；现在不再需要夹具。
 - 真机：第 2 节的真机。环境变量按 PolarisTerm 的做法设置 `HUE_IMAGE_ROOT`、`HUE_JOB_HOME`、`HUE_JOB_TMP`、`HUE_HOME_REAL`（`src/main/hue.ts:762–765`）。下文用 `$IMAGE`、`$JOB_HOME`、`$JOB_TMP`、`$HOME_REAL` 代表这四个变量的值；「四个变量都设」指它们都按这个做法设置，「四个变量都不设」指它们都没有设置。
-- 辅助程序：为测试另外编写、用 SDK 编译并签名的小程序，用来发出指定的系统调用。现在没有这样的程序。
+- 辅助程序：为测试另外编写、用 SDK 编译并签名的小程序，用来发出指定的系统调用。它的源码已经写好，在 `tests/helper/hue-test-helper.c`；本机能编译（命令见第 5.1 节第 3 项），用 SDK 编译、签名和在真机上运行要等构建机和真机。`--list` 列出 29 个子命令和各自对应的用例编号。
 
 修复方案批次 1 改变了部分用例的预期结果，这些用例在预期结果一栏注明对应的修复编号（PB-xx，见 `docs/fix-plan.zh-CN.md` 第 3 节）。
 
@@ -204,9 +203,9 @@
 | G-13 | 真机 | `hue-init /bin/sh -c 'cd /bin && /bin/pwd'` | 打印 `/bin` | 同上 | 真机 | 不能：缺真机和签名 |
 | G-14 | 真机 | `hue-init /bin/sh -c 'cd /storage && /bin/pwd'` | 打印 `/storage`：不在任何前缀之下，保留物理路径 | `runtime/hue_path.c:210` | 真机 | 不能：缺真机和签名 |
 | G-15 | 真机 | `hue-init /bin/sh -c 'cd / && /bin/pwd'` | 按代码推导，打印 `/`：`/` 翻译成 `$IMAGE/`，内核记下的当前目录是 `$IMAGE`，反向翻译去掉它之后什么也不剩，输出 `/`（G-05，PB-15）。修复方案批次 1 之前输出的是空字符串（第 9 节 F-01）。文档写的是「`/` 本身也翻译成 `$IMAGE`」（`docs/how-it-works.zh-CN.md:93`） | `runtime/hue_path.c:186–188`、`206–209`；`runtime/hue_init.c:223–226` | 真机 | 不能：缺真机和签名 |
-| G-16 | 真机；辅助程序 | 辅助程序进入 `$JOB_HOME` 后，用长度为 1 的缓冲区调用 getcwd | 调用失败，`errno` 是 `ERANGE`，与没有 `hue-init` 时相同：系统调用的返回值不大于 0 时不处理 | `runtime/hue_init.c:220` | 真机 | 不能：缺辅助程序、真机和签名 |
-| G-17 | 真机；辅助程序 | 辅助程序在 `$JOB_HOME/proj` 里发出原始的 getcwd 系统调用 | 系统调用的返回值是 11，即 `/root/proj` 的长度加 1 | `runtime/hue_init.c:224–227` | 真机 | 不能：缺辅助程序、真机和签名 |
-| G-18 | 有 `hue-init` 的 aarch64 环境；`HUE_JOB_HOME` 是一个名字比 `/root` 短的真实目录（或 `HUE_JOB_TMP` 的名字比 `/tmp` 短）；辅助程序 | 辅助程序在这个目录里调用 getcwd，缓冲区的大小正好放得下物理路径 | 缓冲区里仍是物理路径，系统调用的返回值不变：新路径连结尾的空字符比返回的长度长时不写回。用默认值时（`/tmp/hue-job-home`、`/tmp/hue-job-tmp`）新路径总是比物理路径短或相等，这个分支走不到；PolarisTerm 传来的两个路径是任务目录之下的路径（`src/main/hue.ts:763–764`），长度没有逐一核对。名字比 `/root` 短的目录只能在文件系统的顶层；按镜像规范，`hue-init` 是不带特权的进程（`docs/image-spec.zh-CN.md:12`），在真机上能否建成这样的目录未核实 | `runtime/hue_init.c:225` | 装了交叉工具链之后的本机，或有 root 权限的 aarch64 环境 | 不能：缺工具链或环境；更实际的办法见第 5.1 节 |
+| G-16 | 真机；辅助程序（`syscall getcwd`） | 辅助程序进入 `$JOB_HOME` 后，用长度为 1 的缓冲区调用 getcwd | 调用失败，`errno` 是 `ERANGE`，与没有 `hue-init` 时相同：系统调用的返回值不大于 0 时不处理 | `runtime/hue_init.c:220` | 真机 | 不能：缺辅助程序、真机和签名 |
+| G-17 | 真机；辅助程序（`syscall getcwd`） | 辅助程序在 `$JOB_HOME/proj` 里发出原始的 getcwd 系统调用 | 系统调用的返回值是 11，即 `/root/proj` 的长度加 1 | `runtime/hue_init.c:224–227` | 真机 | 不能：缺辅助程序、真机和签名 |
+| G-18 | 有 `hue-init` 的 aarch64 环境；`HUE_JOB_HOME` 是一个名字比 `/root` 短的真实目录（或 `HUE_JOB_TMP` 的名字比 `/tmp` 短）；辅助程序（`syscall getcwd`） | 辅助程序在这个目录里调用 getcwd，缓冲区的大小正好放得下物理路径 | 缓冲区里仍是物理路径，系统调用的返回值不变：新路径连结尾的空字符比返回的长度长时不写回。用默认值时（`/tmp/hue-job-home`、`/tmp/hue-job-tmp`）新路径总是比物理路径短或相等，这个分支走不到；PolarisTerm 传来的两个路径是任务目录之下的路径（`src/main/hue.ts:763–764`），长度没有逐一核对。名字比 `/root` 短的目录只能在文件系统的顶层；按镜像规范，`hue-init` 是不带特权的进程（`docs/image-spec.zh-CN.md:12`），在真机上能否建成这样的目录未核实 | `runtime/hue_init.c:225` | 装了交叉工具链之后的本机，或有 root 权限的 aarch64 环境 | 不能：缺工具链或环境；更实际的办法见第 5.1 节 |
 | G-19 | 真机；镜像里有 `usr/local`，上层目录里没有 | `hue-init /bin/sh -c 'cd $HOME_REAL/usr/local && /bin/pwd'` | 按代码推导，打印 `/usr/local`，不是原来的路径：这个目录在物理上是 `$IMAGE/usr/local`，反向翻译按 `$IMAGE` 处理。是否缺陷由开发判断 | `runtime/hue_path.c:118–124`、`206–209` | 真机 | 不能：缺真机和签名 |
 | G-20 | 真机；上层目录里也有 `usr/local` | 同 G-19 | 按代码推导，打印 `/root/.hue-upper/usr/local`（见 G-09） | `runtime/hue_path.c:118`、`198–199` | 真机 | 不能：缺真机和签名 |
 
@@ -231,7 +230,7 @@
 |---|---|---|---|---|---|---|
 | S-01 | 真机 | `hue-init /bin/sh -c 'ls /bin'` | 系统调用停顿（`SIGTRAP` 加 `0x80`）只在进入时改写，返回时除 `getcwd` 外不做处理：Y-01 的结果成立，程序正常运行 | `runtime/hue_init.c:323–348` | 真机 | 不能：缺真机和签名 |
 | S-02 | 真机 | 同上；shell 要先 `fork` 再 `execve` | 退出码 0，shell 没有因为 `SIGTRAP` 被终止：执行新程序、`fork`、`clone`、退出这些事件的停顿被丢弃，不转发 | `runtime/hue_init.c:349–353` | 真机 | 不能：缺真机和签名 |
-| S-03 | 真机；辅助程序 | 辅助程序给自己发 `SIGTRAP`，然后打印一行并正常退出 | 按代码推导，打印那一行，退出码 0：断点陷阱同样被丢弃 | `runtime/hue_init.c:349–353` | 真机 | 不能：缺辅助程序、真机和签名 |
+| S-03 | 真机；辅助程序（`sigtrap`） | 辅助程序给自己发 `SIGTRAP`，然后打印一行并正常退出 | 按代码推导，打印那一行，退出码 0：断点陷阱同样被丢弃 | `runtime/hue_init.c:349–353` | 真机 | 不能：缺辅助程序、真机和签名 |
 | S-04 | 真机 | `hue-init /bin/sh -c 'kill -STOP $$; echo after'` | 按代码推导，打印 `after`，退出码 0：`SIGSTOP` 被丢弃，程序不停下来。`SIGTSTP`、`SIGTTIN`、`SIGTTOU` 相同。这意味着被跟踪的程序不能用这些信号停下来 | `runtime/hue_init.c:354–356` | 真机 | 不能：缺真机和签名 |
 | S-05 | 真机 | `hue-init /bin/sh -c 'trap "echo caught" USR1; kill -USR1 $$; echo done'` | 按代码推导，依次打印 `caught`、`done`：其他信号转发给被跟踪的程序 | `runtime/hue_init.c:357–359` | 真机 | 不能：缺真机和签名 |
 | S-06 | 真机 | `hue-init /bin/sh -c 'sleep 60'` 运行时，从另一个终端向被跟踪的进程发 `SIGTERM` | `hue-init` 的退出码是 143 | `runtime/hue_init.c:312–313`、`357–359` | 真机 | 不能：缺真机和签名 |
@@ -243,19 +242,19 @@
 |---|---|---|---|---|---|---|
 | C-01 | 真机 | `hue-init /bin/sh -c 'ls /bin'` | `ls` 是 `fork` 出来的子进程，它的路径调用同样被改写：Y-01 的结果成立 | `runtime/hue_init.c:292` | 真机 | 不能：缺真机和签名 |
 | C-02 | 真机 | `hue-init /bin/sh -c 'sh -c "ls /bin"'` | 孙进程也被跟踪，结果同 Y-01 | `runtime/hue_init.c:292` | 真机 | 不能：缺真机和签名 |
-| C-03 | 真机；辅助程序 | 辅助程序创建一个线程，在线程里对 `/bin/sh` 调用 `newfstatat` | 按代码推导，线程里的路径调用也被改写：`clone` 出来的进程自动被跟踪 | `runtime/hue_init.c:293` | 真机 | 不能：缺辅助程序、真机和签名 |
+| C-03 | 真机；辅助程序（`thread`） | 辅助程序创建一个线程，在线程里对 `/bin/sh` 调用 `newfstatat` | 按代码推导，线程里的路径调用也被改写：`clone` 出来的进程自动被跟踪 | `runtime/hue_init.c:293` | 真机 | 不能：缺辅助程序、真机和签名 |
 | C-04 | 真机 | `hue-init /bin/sh -c 'sleep 300 & exit 0'`，返回后用 `ps` 查看 | 退出码 0，立即返回；那个 `sleep` 进程已经不存在：`hue-init` 退出时被跟踪的进程被结束 | `runtime/hue_init.c:295`、`307–308` | 真机 | 不能：缺真机和签名 |
 | C-05 | 真机 | `hue-init /bin/sh -c 'sleep 5 & wait'` | 大约 5 秒后退出，退出码 0：其他被跟踪的进程退出时 `hue-init` 继续循环，直到最初那个子进程退出 | `runtime/hue_init.c:307–310` | 真机 | 不能：缺真机和签名 |
-| C-06 | 真机；辅助程序同时产生 65 个以上的进程，每个都调用 getcwd | 运行后逐个查看结果 | 未核实。按代码推导，记录 getcwd 缓冲区的表最多 64 项（`HUE_MAX_PIDS`），第 65 个进程的 getcwd 不做反向翻译，得到物理路径 | `runtime/hue_init.c:172`、`201–206` | 真机 | 不能：缺辅助程序、真机和签名 |
-| C-07 | 真机；辅助程序用 `vfork` 或 `posix_spawn` 产生子进程 | 子进程对 `/bin/sh` 调用 `newfstatat` | 未核实：跟踪选项里没有 `PTRACE_O_TRACEVFORK`，这样的子进程是否被自动跟踪取决于内核 | `runtime/hue_init.c:289–295` | 真机 | 不能：缺辅助程序、真机和签名 |
+| C-06 | 真机；辅助程序（`fork-getcwd`）同时产生 65 个以上的进程，每个都调用 getcwd | 运行后逐个查看结果 | 未核实。按代码推导，记录 getcwd 缓冲区的表最多 64 项（`HUE_MAX_PIDS`），第 65 个进程的 getcwd 不做反向翻译，得到物理路径 | `runtime/hue_init.c:172`、`201–206` | 真机 | 不能：缺辅助程序、真机和签名 |
+| C-07 | 真机；辅助程序（`vfork-fstat`、`spawn`）用 `vfork` 或 `posix_spawn` 产生子进程 | 子进程对 `/bin/sh` 调用 `newfstatat` | 未核实：跟踪选项里没有 `PTRACE_O_TRACEVFORK`，这样的子进程是否被自动跟踪取决于内核 | `runtime/hue_init.c:289–295` | 真机 | 不能：缺辅助程序、真机和签名 |
 
 ### 3.10 暂存区
 
 | 编号 | 前置条件 | 步骤 | 预期结果 | 依据 | 运行位置 | 现在能不能跑 |
 |---|---|---|---|---|---|---|
-| W-01 | 真机；辅助程序在一个线程里发出系统调用，这个线程的栈指针之下已映射的内存不足 64 KiB | 线程里用绝对路径 `/bin/sh` 调用 `newfstatat` | 按代码推导，系统调用带着原来的路径 `/bin/sh` 执行：暂存区（栈指针减 64 KiB）写不进去时保留原路径 | `runtime/hue_init.c:118–137`、`156–157` | 真机 | 不能：缺辅助程序、真机和签名 |
+| W-01 | 真机；辅助程序（`thread`）在一个线程里发出系统调用，这个线程的栈指针之下已映射的内存不足 64 KiB | 线程里用绝对路径 `/bin/sh` 调用 `newfstatat` | 按代码推导，系统调用带着原来的路径 `/bin/sh` 执行：暂存区（栈指针减 64 KiB）写不进去时保留原路径 | `runtime/hue_init.c:118–137`、`156–157` | 真机 | 不能：缺辅助程序、真机和签名 |
 | W-02 | 同 W-01，并设置 `HUE_TRACE_DEBUG` | 同 W-01 | 标准错误有一行以 `[hue] scratch poke failed` 开头的日志 | `runtime/hue_init.c:129–131` | 真机 | 不能：缺辅助程序、真机和签名 |
-| W-03 | 真机；辅助程序 | 辅助程序在主线程里用 `/bin/sh` 调用 `newfstatat` | 系统调用看到的是 `$IMAGE/bin/sh`：参数寄存器指向暂存区里的新路径，原来的字符串没有被覆盖 | `runtime/hue_init.c:156–168` | 真机 | 不能：缺辅助程序、真机和签名 |
+| W-03 | 真机；辅助程序（`syscall newfstatat`） | 辅助程序在主线程里用 `/bin/sh` 调用 `newfstatat` | 系统调用看到的是 `$IMAGE/bin/sh`：参数寄存器指向暂存区里的新路径，原来的字符串没有被覆盖 | `runtime/hue_init.c:156–168` | 真机 | 不能：缺辅助程序、真机和签名 |
 
 ### 3.11 `HUE_TRACE_DEBUG` 的日志
 
@@ -327,7 +326,7 @@
 - 本文看到的具体差异：第 325 行的警告来自 glibc 头文件里 `stat` 的属性声明；musl 的头文件里有没有同样的声明，本文没有核对，所以这条警告在目标工具链上会不会出现也未核实；宿主产物依赖 `libc.so.6`，目标产物依赖 `libc.so`；宿主 gcc 产物的已定义动态符号里没有 `_init`、`_fini`；`scripts/build.sh` 用的是 clang，参数是 `--target=aarch64-linux-ohos` 和 `-D__MUSL__ -O2 -fPIC -shared -ldl`（`scripts/build.sh:200`、`276`），与 gcc 不同。
 - 本文没有核对、只有用 SDK 编译并在真机上运行才能核对的：musl 头文件下 `struct dirent` 的大小和字段（垫片在 `readdir` 里自己填写这个结构，`runtime/hue_shim.c:383–392`）；`dlsym(RTLD_NEXT, …)` 在目标动态链接器上的行为；glibc 内部不经过垫片的调用（例如 `fopen` 在内部打开文件时不一定经过垫片接管的 `open`）。
 - 在 `-O2` 下链接时多出一条警告：`runtime/hue_shim.c:99` 的 `snprintf` 可能截断输出（`-Wformat-truncation`）；再加 `-Wall -Wextra` 时警告共有 24 条，本文没有逐条查看。
-- `scripts/test_host.sh` 用 `-O2 -Wall -Wextra` 编译 `runtime/hue_path.c` 和 `tests/test_hue_path.c`（`scripts/test_host.sh:66`），编译 `runtime/hue_path.c` 时有一条同类警告：`runtime/hue_path.c:35` 的 `snprintf` 可能截断输出（`-Wformat-truncation`）。`runtime/hue_init.c` 的语法检查没有打开 `-Wall`。`scripts/build.sh` 编译时也没有打开 `-Wall`（`scripts/build.sh:275–276`），正式构建不会报告这些警告。
+- `scripts/test_host.sh` 用 `-O2 -Wall -Wextra` 编译 `runtime/hue_path.c` 和 `tests/test_hue_path.c`（`scripts/test_host.sh:66`），编译 `runtime/hue_path.c` 时有一条同类警告：`runtime/hue_path.c:35` 的 `snprintf` 可能截断输出（`-Wformat-truncation`）。`runtime/hue_init.c` 的语法检查没有打开 `-Wall`。`scripts/build.sh` 编译时也没有打开 `-Wall`（`scripts/build.sh:275–276`），正式构建不会报告这些警告。这条警告（`runtime/hue_path.c:35`）已交架构师定性，记在修复方案的 PB-24（`docs/fix-plan.zh-CN.md`）。
 - `-fsyntax-only` 不产生任何文件。
 - PolarisTerm 运行任务时不加载垫片（`src/main/hue.ts:756–761`、`docs/known-limitations.zh-CN.md:54`），所以垫片的检查优先级低于 `hue-init`。要不要给垫片做功能测试，见第 7.4 节。
 
@@ -361,22 +360,22 @@
 
 ## 6. 持续集成的建议
 
-### 6.1 现在就能加进 `ci.yml` 的检查
+### 6.1 加进 `ci.yml` 的检查：五项已实施，一项没有加
 
-都不需要 OpenHarmony SDK，用的是 `ubuntu-latest` 自带的工具或 `ci.yml` 已经装好的 Python。
+都不需要 OpenHarmony SDK，用的是 `ubuntu-latest` 自带的工具或 `ci.yml` 已经装好的 Python。第 1 到第 5 项已经在提交 93c1182（合并提交 f8836a8）里加进 `ci.yml`；第 6 项没有加。
 
-1. `bash scripts/test_host.sh`：宿主侧的单元测试（`tests/test_hue_path.c`，58 个用例、167 个输入）和 `runtime/hue_init.c` 的语法检查（第 1.1 节），只需要 gcc。现在 `ci.yml` 没有运行它（`.github/workflows/ci.yml:20–22`）；把它加进持续集成的改动已经列入开发的任务队列。
-2. `python scripts/scan_before_commit_test.py`：扫描脚本的 13 个测试，现在 `ci.yml` 没有运行它（`.github/workflows/ci.yml:20–22`）。
-3. `gcc -fsyntax-only runtime/hue_shim.c`：垫片的语法检查。可以加 `-Wall -Wextra`，先只报告、不让它使检查失败；等第 4.2 节的两条警告处理之后再决定是否拦截。
-4. `scripts/build.sh` 退出码的检查：`bash scripts/build.sh -h` 应以 0 结束；`bash scripts/build.sh --no-such-option` 应以 2 结束；`bash scripts/build.sh --check` 在托管运行机上应以 4 结束（那里没有 DevEco Studio，`scripts/build.sh:76`）。现在 `ci.yml` 只运行了 `--help`。
-5. 文档配对的检查：`docs/` 下每个 `.zh-CN.md` 文件都有同名的不带后缀的文件，两份的小节标题数量相同。这需要加一个几行的脚本，属于改程序，由维护者决定。
-6. `git diff --check`：检查空白符。可选。
+1. （已实施）`bash scripts/test_host.sh`：宿主侧的单元测试（`tests/test_hue_path.c`，58 个用例、167 个输入）和 `runtime/hue_init.c` 的语法检查（第 1.1 节），只需要 gcc。持续集成现在运行它（`.github/workflows/ci.yml:28`）。
+2. （已实施）`python scripts/scan_before_commit_test.py`：扫描脚本的 13 个测试。持续集成现在运行它（`.github/workflows/ci.yml:27`）。
+3. （已实施）`gcc -fsyntax-only -Wall -Wextra runtime/hue_shim.c`：垫片的语法检查，带 `-Wall -Wextra`，警告只报告、不使这一步失败（`.github/workflows/ci.yml:29–31`）；第 4.2 节的两条警告处理之后再决定是否拦截。
+4. （已实施）`scripts/build.sh` 退出码的检查：`bash scripts/build.sh -h` 应以 0 结束（`.github/workflows/ci.yml:23`）；`bash scripts/build.sh --no-such-option` 应以 2 结束（`.github/workflows/ci.yml:24`）；`bash scripts/build.sh --check` 在托管运行机上应以 4 结束（`.github/workflows/ci.yml:25`；那里没有 DevEco Studio，`scripts/build.sh:76`）。退出码不是预期的那一个时，那一步失败。
+5. （已实施）文档配对的检查：`scripts/check_doc_pairs.py` 检查 `docs/` 下每个 `.zh-CN.md` 文件都有同名的不带后缀的文件、两份的小节标题数量和级别序列相同，顶层的 README、CONTRIBUTING、CODE_OF_CONDUCT、SECURITY 四对也在检查范围里（`.github/workflows/ci.yml:32`）。
+6. （没有加）`git diff --check`：检查空白符。没有加进 `ci.yml`：持续集成检出的工作区里，不带提交范围的 `git diff --check` 什么都不检查；要加这一项，需要让检出带上足够的提交历史，再对提交范围运行它。
 
 ### 6.2 要等决定之后才能加的检查
 
 1. 用 DevEco Studio 的 SDK 编译并运行 `scripts/build.sh --check`：要么在托管运行机上下载 SDK（许可证、体积和下载地址是否稳定，未核实），要么用一台带 SDK 的自托管运行机。等第 7.1 节、第 7.2 节的决定。
 2. 用 aarch64 交叉工具链做 `runtime/hue_init.c` 的编译检查：等是否允许下载工具链的决定（第 7.2 节）。`scripts/test_host.sh` 里的语法检查用的是替代的头文件，只能说明语法没有问题。
-3. 宿主侧测试进持续集成：测试已经写好（第 6.1 节第 1 项），要等持续集成的安排；在那之前，持续集成对 `runtime/` 下的代码没有任何检查。
+3. （已实施）宿主侧测试进持续集成：已经加进 `ci.yml`（第 6.1 节第 1 到第 3 项）。持续集成现在对 `runtime/` 下的三个源文件都有检查（`hue_path.c` 随单元测试编译并运行，`hue_init.c` 和 `hue_shim.c` 只做语法检查），仍然不编译，跟踪部分的行为仍然没有自动检查（第 1.2 节）。
 4. `--sign` 不适合放在多人共用的托管运行机上：签名工具运行时，同一台电脑上同一用户的别的进程可以在进程列表里看到口令（`scripts/build.sh:25–26`）。签名只在指定的构建机上做。
 5. 真机上的测试不能放进持续集成。可以在合并请求的说明里要求写明在哪台设备上运行了什么；`.github/PULL_REQUEST_TEMPLATE.md` 已有「How it was tested」一栏。
 
@@ -404,7 +403,7 @@
   - B. 允许在持续集成或本机安装发行版自带的 aarch64 工具链和 qemu-user。它们面向 glibc，不是目标平台，只用来发现编译错误和做粗略的运行试验。
   - C. 另外找面向 musl 的 aarch64 工具链。它更接近目标，但来源需要另行审查。
 - 建议：B，作为成本低的冒烟检查，并在结果里注明它不是正式的构建。
-- 拖着不决定的影响：只在 aarch64 或 musl 的头文件下才会出现的编译错误，现在没有任何一道检查能发现；持续集成对 `runtime/hue_init.c` 完全没有覆盖。
+- 拖着不决定的影响：只在 aarch64 或 musl 的头文件下才会出现的编译错误，现在没有任何一道检查能发现；持续集成对 `runtime/hue_init.c` 只有用桩头文件做的语法检查，没有编译。
 
 ### 7.3 真机和签名材料怎么安排
 
@@ -436,7 +435,7 @@
 
 - 原来的背景：`translate_path`、`reverse_translate` 和读配置的代码在 `runtime/hue_init.c` 里，与 ptrace 部分在一起，本机没法编译，第 3.3–3.6 节的用例只能靠不在仓库里的夹具核对。
 - 已实施的内容：这三段代码拆到了 `runtime/hue_path.c` 和 `runtime/hue_path.h`，`runtime/hue_init.c` 只保留 ptrace 的部分，行为不变；单元测试 `tests/test_hue_path.c`（58 个用例、167 个输入）由 `scripts/test_host.sh` 在本机运行，全部通过（第 1.3 节）。拆分之后，修复方案批次 1 的七项修复改变了部分用例的预期结果，本文已按现行代码更新（第 3 节、第 9 节）。
-- 还没有做的：`scripts/test_host.sh` 还没有加进持续集成（第 6.1 节、第 6.2 节）。
+- 后续：`scripts/test_host.sh` 已经加进持续集成（第 6.1 节第 1 项）。`runtime/hue_init.c` 的编译检查和跟踪部分的自动测试还没有做：前者要等第 7.1 节、第 7.2 节的决定，后者要等真机（第 7.3 节）。
 
 ## 8. 没有核实的事项
 
@@ -451,7 +450,8 @@
 - 第 4.2 节第 325 行的问题在目标平台上的实际结果；垫片在 musl 上的行为。
 - 镜像里的工具实际发出哪些系统调用（影响 Y-02、Y-06 的判断）。
 - 扫描脚本在持续集成使用的 Python 3.12 上的结果（本机是 3.14.4）。
-- `scripts/test_host.sh` 在持续集成使用的 `ubuntu-latest` 上的结果（本机是 Ubuntu 26.04.1、gcc 15.2.0）。
+- `scripts/test_host.sh` 和 `.github/workflows/ci.yml` 里其余几条命令在持续集成使用的 `ubuntu-latest` 上的结果（本机是 Ubuntu 26.04.1、gcc 15.2.0；十条命令 2026-12-29 在本机逐条运行，用 `python3` 代替 `python`，退出码都是 0）。
+- 辅助程序 `tests/helper/hue-test-helper.c` 只在本机用 gcc 编译过（x86_64，没有警告）；用 SDK 为 aarch64 编译、签名和在真机上运行，都没有做。
 - `docs/image-spec.zh-CN.md` 第 4 节的路径翻译表与 `runtime/hue_path.c` 的规则并不完全相同（例如 `/etc`：规范写的是透传或镜像，代码是透传；其余路径：规范写的是透传，代码是翻译到镜像根目录）。以代码为准的测试用例见第 3.3 节；两份文档要不要统一，由维护者判断。
 
 ## 9. 核对时看到的现行行为
