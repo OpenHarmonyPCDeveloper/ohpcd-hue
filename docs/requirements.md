@@ -3,9 +3,15 @@
 [English](requirements.md) | [简体中文](requirements.zh-CN.md)
 
 <!--
-Versions checked (2026-12-29): ohpcd-hue 5b07126; polaristerm ca96fc1; ohpcd-architecture 061cb00;
-ohpcd-platform 7ebbf84c; ohpcd-artifacts 8fda841. A "Basis" is written as "repository path:line", where the line
-numbers are those of that version at the time of checking. This file only describes; it changes no program.
+Versions checked (2026-12-29): ohpcd-hue 5b07126; polaristerm ca96fc1; the decision records of the company's overall
+architecture repository (version 061cb00); ohpcd-platform 7ebbf84c; ohpcd-artifacts 8fda841. A "Basis" is written as
+"repository path:line", where the line numbers are those of that version at the time of checking. A basis that comes from
+the company's overall architecture repository is written only as "the decision records of the company's overall architecture
+repository" or a phrase of that kind, without its repository name, file names and line numbers.
+Addition of 2026-12-29: this repository has moved the reading of the configuration, `translate_path` and
+`reverse_translate` from `runtime/hue_init.c` to `runtime/hue_path.c`; the bases that concern these functions now point at
+`runtime/hue_path.c`. The line numbers are still those of `runtime/hue_init.c` at the time of checking and will be updated
+together once the developer's changes have been merged. This file only describes; it changes no program.
 Nothing was built or run on a device.
 -->
 
@@ -15,7 +21,7 @@ This document says what HUE is, who uses it, what it can do today, what still ha
 
 HUE (Harmony Usermode Engine) is a user-space container engine: it runs the software of an OCI image on a HarmonyOS PC without mount points, an overlay file system or a chroot. An unprivileged process traces the software and rewrites the paths it uses, so that they fall inside the image directory or the private directory of a job (ohpcd-hue `README.zh-CN.md:5`).
 
-This repository, ohpcd-hue, currently holds the runtime of HUE: the path-translation tracer `hue-init`, the shim `libhueshim.so`, the build and pre-commit scan scripts, and three documents (how it works, the image specification, build) (ohpcd-hue `README.zh-CN.md:9-12`, `:32-45`). The engine logic — importing images, building images, running jobs and opening a terminal in an environment — is not in this repository; it is in `src/main/hue.ts` in the main process of PolarisTerm (ohpcd-architecture `07-模块分解.md:378`).
+This repository, ohpcd-hue, currently holds the runtime of HUE: the path-translation tracer `hue-init`, the shim `libhueshim.so`, the build and pre-commit scan scripts, and three documents (how it works, the image specification, build) (ohpcd-hue `README.zh-CN.md:9-12`, `:32-45`). The engine logic — importing images, building images, running jobs and opening a terminal in an environment — is not in this repository; it is in `src/main/hue.ts` in the main process of PolarisTerm (the records of the company's overall architecture repository).
 
 The direct consumer of the runtime is PolarisTerm (ohpcd-hue `README.zh-CN.md:28`). The end users are developers who use PolarisTerm on a HarmonyOS PC and need to run or build software in a container environment (polaristerm `README.zh-CN.md:18`). Whether applications other than PolarisTerm use HUE has not been decided (section 2.3).
 
@@ -58,20 +64,20 @@ This is listed in section 8.4 and waits for the boss's decision.
 
 ## 3. Current capabilities
 
-The "repository" named with each basis is where the evidence is: ohpcd-hue is this repository, polaristerm is the repository of PolarisTerm, and ohpcd-architecture is the company's overall architecture repository.
+The "repository" named with each basis is where the evidence is: ohpcd-hue is this repository and polaristerm is the repository of PolarisTerm. A basis that comes from the company's overall architecture repository is written only as "the decision records of the company's overall architecture repository" or a phrase of that kind, without its file names and line numbers.
 
 ### 3.1 What this repository has
 
-<!-- Basis: runtime/hue_init.c, runtime/hue_shim.c, scripts/build.sh, scripts/scan_before_commit.py, .github/workflows/ci.yml. -->
+<!-- Basis: runtime/hue_init.c, runtime/hue_path.c, runtime/hue_shim.c, scripts/build.sh, scripts/scan_before_commit.py, .github/workflows/ci.yml. -->
 
 | No. | Capability | Basis |
 |---|---|---|
 | A-01 | `hue-init`: starts a program as `hue-init <command> [args...]` and traces it and its child processes with ptrace | ohpcd-hue `runtime/hue_init.c:3-13`, `:386-420` |
-| A-02 | 11 path translation rules; only absolute paths are translated | ohpcd-hue `runtime/hue_init.c:155-245`; `docs/how-it-works.zh-CN.md:82-94` |
+| A-02 | 11 path translation rules; only absolute paths are translated | ohpcd-hue `runtime/hue_path.c:155-245`; `docs/how-it-works.zh-CN.md:82-94` |
 | A-03 | Handles 11 system calls that take a path argument (for `symlinkat` no argument is rewritten); translates the path back when `getcwd` returns | ohpcd-hue `runtime/hue_init.c:357-384`, `:337-354`; `docs/how-it-works.zh-CN.md:45-60` |
-| A-04 | 5 environment variables: `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP`, `HUE_HOME_REAL`, `HUE_TRACE_DEBUG` | ohpcd-hue `runtime/hue_init.c:102-114`; `docs/how-it-works.zh-CN.md:110-116` |
+| A-04 | 5 environment variables: `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`, `HUE_JOB_TMP`, `HUE_HOME_REAL`, `HUE_TRACE_DEBUG` | ohpcd-hue `runtime/hue_path.c:102-114`; `docs/how-it-works.zh-CN.md:110-116` |
 | A-05 | Exit codes: that of the traced program; 128 plus the signal number when it is killed by a signal; 126 when tracing cannot start; 127 when the command cannot be run | ohpcd-hue `runtime/hue_init.c:396-405`, `:430-439` |
-| A-06 | Debug log switch `HUE_TRACE_DEBUG`; when set, every rewrite is printed to standard error | ohpcd-hue `runtime/hue_init.c:113`, `:261` |
+| A-06 | Debug log switch `HUE_TRACE_DEBUG`; when set, every rewrite is printed to standard error | ohpcd-hue `runtime/hue_path.c:113`; `runtime/hue_init.c:261` |
 | A-07 | `libhueshim.so`: interposes 26 libc functions in the `LD_PRELOAD` way, with path mapping, a deny list and an overlay | ohpcd-hue `runtime/hue_shim.c:74-148`, `:181-421`; `scripts/build.sh:110-111` |
 | A-08 | Build, check and sign script: cross-compiles the two outputs, checks their architecture, type, needed libraries and exported symbols; `--sign` signs `hue-init` and reads the signature back | ohpcd-hue `scripts/build.sh:54-62`, `:125-188`, `:199-253` |
 | A-09 | Every build writes `dist/SHA256SUMS` | ohpcd-hue `scripts/build.sh:283-290` |
@@ -87,7 +93,7 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 
 | No. | Capability | Basis |
 |---|---|---|
-| B-01 | Engine module `src/main/hue.ts` (1,578 lines): manages image import, image build and job execution | polaristerm `src/main/hue.ts:1-12`; ohpcd-architecture `07-模块分解.md:378` |
+| B-01 | Engine module `src/main/hue.ts` (1,578 lines): manages image import, image build and job execution | polaristerm `src/main/hue.ts:1-12`; the records of the company's overall architecture repository |
 | B-02 | Images are stored under `hue/` in the application data directory, with the sub-directories `blobs/sha256`, `roots`, `meta`, `tmp`, `cache` and `transfer` | polaristerm `src/main/index.ts:1577`; `src/main/hue.ts:59-61`, `:174`; `docs/architecture.zh-CN.md:116` |
 | B-03 | Pull from a registry: fetches the manifest or manifest list (preferring arm64), downloads each blob and checks its SHA-256, and unpacks the layers one by one | polaristerm `src/main/hue.ts:464-536`, `:356-380`, `:122-149` |
 | B-04 | Import a tar archive: `docker save` format, OCI layout, or a root filesystem archive without a manifest | polaristerm `src/main/hue.ts:540-601` |
@@ -107,7 +113,7 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 
 ### 3.3 What the documents mention but does not exist (gaps)
 
-<!-- Basis: docs/image-spec.zh-CN.md compared with runtime/hue_init.c, runtime/hue_shim.c and polaristerm src/main/hue.ts. -->
+<!-- Basis: docs/image-spec.zh-CN.md compared with runtime/hue_init.c, runtime/hue_path.c, runtime/hue_shim.c and polaristerm src/main/hue.ts. -->
 
 | No. | What the document says | What is actually the case | Basis |
 |---|---|---|---|
@@ -117,11 +123,11 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 | C-04 | Choose "build image" in the "HUE panel"; one source is "collect from the device" | The panel is in PolarisTerm, not in this repository; the panel's build passes no context directory, and there is no "collect from the device" | ohpcd-hue `docs/image-spec.zh-CN.md:118-121`; polaristerm `src/renderer/src/HuePanel.tsx:169` |
 | C-05 | After a build the "image is registered in the HUE repository", and images can be fetched again from the repository | There is no such repository; images are only recorded in the local `meta/images.json` | ohpcd-hue `docs/image-spec.zh-CN.md:129`, `:150`; polaristerm `src/main/hue.ts:56`, `:102-104` |
 | C-06 | Image metadata is `meta/manifest.json`, containing the tag, creation time, tool list and signature digest | PolarisTerm records `meta/images.json`; its fields have no tool list and no signature digest | ohpcd-hue `docs/image-spec.zh-CN.md:50`; polaristerm `src/main/hue.ts:31-42`, `:56` |
-| C-07 | Images are stored in `/data/storage/el2/base/files/hue/roots/<id>/` on the device and in `.hue/<tag>/` in the user's home directory | The code of PolarisTerm keeps images under `hue/` in the application data directory, and the private directory of an interactive environment is `shells/<tag>` inside it; the two disagree, and it is unresolved | ohpcd-hue `docs/image-spec.zh-CN.md:55-62`; polaristerm `src/main/index.ts:1577`; `src/main/hue.ts:524`, `:842`; ohpcd-architecture `08-详细架构图集.md:119` |
-| C-08 | The path translation table says "the rest: pass through, original path" | The code translates every other path outside the system directory whitelist into the image root | ohpcd-hue `docs/image-spec.zh-CN.md:93`; `runtime/hue_init.c:219-240` |
-| C-09 | The application data directory is "blocked" and access returns `EACCES`; "application sandbox: blocked (not accessible)" | `hue-init` has no blocking logic; a deny list exists only in the shim | ohpcd-hue `docs/image-spec.zh-CN.md:92`, `:141`; `runtime/hue_shim.c:43-47`, `:77`; `runtime/hue_init.c` (no deny list in the whole file) |
-| C-10 | Overlay: read, copy-on-write, whiteout, merged directory listing | `hue-init` only does "use the upper layer if it has the path, otherwise the image if it has it, otherwise write to the upper layer"; copy-on-write, whiteout and merged listing exist only in the shim | ohpcd-hue `docs/image-spec.zh-CN.md:95-103`; `runtime/hue_init.c:161-174`; `runtime/hue_shim.c:85-148`, `:335-400` |
-| C-11 | Tamper protection: write permission removed after deployment; `~/.hue` is a read-only area that the runtime refuses to write to; sha256 is checked when an image is activated | None of these are in the code of this repository; `hue-init` only maps the path of `~/.hue` | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`; `runtime/hue_init.c:175-178` |
+| C-07 | Images are stored in `/data/storage/el2/base/files/hue/roots/<id>/` on the device and in `.hue/<tag>/` in the user's home directory | The code of PolarisTerm keeps images under `hue/` in the application data directory, and the private directory of an interactive environment is `shells/<tag>` inside it; the two disagree, and it is unresolved | ohpcd-hue `docs/image-spec.zh-CN.md:55-62`; polaristerm `src/main/index.ts:1577`; `src/main/hue.ts:524`, `:842`; the records of the company's overall architecture repository |
+| C-08 | The path translation table says "the rest: pass through, original path" | The code translates every other path outside the system directory whitelist into the image root | ohpcd-hue `docs/image-spec.zh-CN.md:93`; `runtime/hue_path.c:219-240` |
+| C-09 | The application data directory is "blocked" and access returns `EACCES`; "application sandbox: blocked (not accessible)" | `hue-init` has no blocking logic; a deny list exists only in the shim | ohpcd-hue `docs/image-spec.zh-CN.md:92`, `:141`; `runtime/hue_shim.c:43-47`, `:77`; `runtime/hue_init.c` and `runtime/hue_path.c` (no deny list in either file) |
+| C-10 | Overlay: read, copy-on-write, whiteout, merged directory listing | `hue-init` only does "use the upper layer if it has the path, otherwise the image if it has it, otherwise write to the upper layer"; copy-on-write, whiteout and merged listing exist only in the shim | ohpcd-hue `docs/image-spec.zh-CN.md:95-103`; `runtime/hue_path.c:161-174`; `runtime/hue_shim.c:85-148`, `:335-400` |
+| C-11 | Tamper protection: write permission removed after deployment; `~/.hue` is a read-only area that the runtime refuses to write to; sha256 is checked when an image is activated | None of these are in the code of this repository; `hue-init` only maps the path of `~/.hue` | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`; `runtime/hue_path.c:175-178` |
 | C-12 | Basic tools are "copies of the device's system binaries", then signed | A code comment in PolarisTerm records the opposite measurement: copies of system binaries cannot be executed | ohpcd-hue `docs/image-spec.zh-CN.md:68`; polaristerm `src/main/hue.ts:1343-1345`, `:1265-1267` |
 | C-13 | Change log | Only an empty template; there is no entry for 0.1.0 | ohpcd-hue `CHANGELOG.md:1-8` |
 | C-14 | Tests of the runtime | The only tests in the repository are those of the scan script; continuous integration does not compile | ohpcd-hue `scripts/scan_before_commit_test.py:1-5`; `.github/workflows/ci.yml:17-22` |
@@ -172,7 +178,7 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 - Description: translate absolute paths into the image directory or the job's private directory by the 11 rules in section 2.4 of the how-it-works document; relative paths are not rewritten.
 - Acceptance criteria: every rule has at least one automated test case; the rule table in the how-it-works document corresponds to the code rule by rule; the rule table in section 4 of the image specification agrees with the code.
-- Basis: ohpcd-hue `runtime/hue_init.c:155-245`; `docs/how-it-works.zh-CN.md:82-94`; `docs/image-spec.zh-CN.md:82-93` (disagrees with the code, see C-08 and C-09).
+- Basis: ohpcd-hue `runtime/hue_path.c:155-245`; `docs/how-it-works.zh-CN.md:82-94`; `docs/image-spec.zh-CN.md:82-93` (disagrees with the code, see C-08 and C-09).
 
 **REQ-03 Coverage of system calls**　Priority: Should　Status: Partly
 
@@ -204,7 +210,7 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 - Description: the format, metadata and storage location described in the image specification agree with the actual implementation.
 - Acceptance criteria: the storage location, metadata file and format in the image specification agree with the code or are marked as planned; the item "storage location of HUE images" recorded in the architecture repository can be closed.
-- Basis: ohpcd-hue `docs/image-spec.zh-CN.md:47-62`; polaristerm `src/main/index.ts:1577`; `src/main/hue.ts:31-42`; ohpcd-architecture `08-详细架构图集.md:119`.
+- Basis: ohpcd-hue `docs/image-spec.zh-CN.md:47-62`; polaristerm `src/main/index.ts:1577`; `src/main/hue.ts:31-42`; the records of the company's overall architecture repository.
 
 **REQ-08 Image verification**　Priority: Must　Status: Partly
 
@@ -277,7 +283,7 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 ### 4.6 Documentation, tests, logs
 
-**REQ-19 Documents agree with the code**　Priority: Must　Status: Missing
+**REQ-19 Documents agree with the code**　Priority: Must　Status: Missing (which side is authoritative waits for the boss's decision, see section 8.6)
 
 - Description: documents state only what the code actually does; what the specification describes but is not implemented is corrected or marked as planned.
 - Acceptance criteria: every item in section 3.3 has an outcome (corrected, marked as planned, or removed); the architect's review conclusions on the image specification are carried out.
@@ -303,9 +309,9 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 - Description: the debug log of `hue-init` has a switch; the host application can match a job with its log; common problems have troubleshooting notes.
 - Acceptance criteria: with the switch on, every path rewrite can be seen; a job's output and exit code can be looked up in the host application; the troubleshooting document covers problems such as "a file of the image cannot be seen" and "the terminal fails to start".
-- Basis: ohpcd-hue `runtime/hue_init.c:113`, `:261`; polaristerm `src/main/hue.ts:766-768`, `:797-810`, `:1559`; `docs/troubleshooting.zh-CN.md:43`, `:72-77`.
+- Basis: ohpcd-hue `runtime/hue_path.c:113`; `runtime/hue_init.c:261`; polaristerm `src/main/hue.ts:766-768`, `:797-810`, `:1559`; `docs/troubleshooting.zh-CN.md:43`, `:72-77`.
 
-**REQ-24 Statement of boundaries**　Priority: Must　Status: Partly
+**REQ-24 Statement of boundaries**　Priority: Must　Status: Partly (whether HUE is to be a security boundary waits for the boss's decision, see section 8.5)
 
 - Description: the documentation states what HUE does not promise (section 5); the README of this repository must say so too.
 - Acceptance criteria: the README has a section stating that HUE is not a security boundary; the image specification no longer contains "blocked" or "read-only" claims that are not implemented.
@@ -317,14 +323,14 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 - Description: the engine logic — importing, building, running jobs and terminals — is now in the main process of PolarisTerm; under the plan already confirmed it enters this repository as the second step, after layering.
 - Acceptance criteria: after the move this repository has a module description and tests for the engine part; PolarisTerm uses the engine through a defined interface; the documentation on both sides is updated together.
-- Basis: ohpcd-architecture `06-决定记录.md:55`; `07-模块分解.md:378`; polaristerm `src/main/hue.ts:1-12`.
+- Basis: the decision records and the module break-down records of the company's overall architecture repository; polaristerm `src/main/hue.ts:1-12`.
 
 ## 5. Non-goals and boundaries
 
 Going by the existing documentation and code, HUE does not promise the following today.
 
 - **It is not a security boundary.** A HUE environment runs with the application's own permissions and uses no mount points, overlay file system or chroot; a program can see the files of an image because `hue-init` rewrites the path arguments of the system calls it issues (polaristerm `docs/security.zh-CN.md:108`). The help text that PolarisTerm writes into the environment also says that the process table of the device is visible inside the environment, that there are no CPU or memory quotas, and that the network uses the device's network stack directly (polaristerm `src/main/hue.ts:891-893`).
-- **It does not isolate the home directory.** A path that starts with the real home directory is left untranslated except under `usr/local` and `.hue` (ohpcd-hue `runtime/hue_init.c:180-183`). In an interactive terminal `HOME` is the real `HOME` of the device (polaristerm `src/main/hue.ts:853`); in a one-off job `HOME` is the job's private directory (polaristerm `src/main/hue.ts:677`, `:763`).
+- **It does not isolate the home directory.** A path that starts with the real home directory is left untranslated except under `usr/local` and `.hue` (ohpcd-hue `runtime/hue_path.c:180-183`). In an interactive terminal `HOME` is the real `HOME` of the device (polaristerm `src/main/hue.ts:853`); in a one-off job `HOME` is the job's private directory (polaristerm `src/main/hue.ts:677`, `:763`).
 - **Only absolute paths are translated.** Relative paths are not rewritten (ohpcd-hue `docs/how-it-works.zh-CN.md:65`).
 - **Only the listed system calls are handled.** System calls outside the table in section 2.2 of the how-it-works document are not processed (ohpcd-hue `docs/how-it-works.zh-CN.md:43`).
 - **The original path is kept when the scratch area cannot be written.** When the translated path cannot be written onto the stack of the traced process, the program continues with its original path (ohpcd-hue `docs/how-it-works.zh-CN.md:66`).
@@ -338,7 +344,7 @@ Going by the existing documentation and code, HUE does not promise the following
 
 ### 6.1 PolarisTerm
 
-PolarisTerm is the only host application of HUE today. It takes the two outputs of this repository, its main process holds the engine logic, and its HUE panel is the user interface. The two repositories refer to the outputs by "version + SHA-256", without submodules and without keeping a copy of the source (ohpcd-architecture `06-决定记录.md:55`). The documentation of PolarisTerm attributes the runtime's path translation to this repository (polaristerm `docs/architecture.zh-CN.md:114`).
+PolarisTerm is the only host application of HUE today. It takes the two outputs of this repository, its main process holds the engine logic, and its HUE panel is the user interface. The two repositories refer to the outputs by "version + SHA-256", without submodules and without keeping a copy of the source (the decision records of the company's overall architecture repository). The documentation of PolarisTerm attributes the runtime's path translation to this repository (polaristerm `docs/architecture.zh-CN.md:114`).
 
 ### 6.2 ohpcd-runner
 
@@ -350,7 +356,7 @@ Searching the tracked files of the seven repositories ohpcd-runner, ohpcd-ai, oh
 | ohpcd-ai, ohpcd-kernel, ohpcd, ohpcd-ci | Only lines of checksums and test data that happen to contain these letters; not references to HUE |
 | ohpcd-platform, ohpcd-artifacts | Substantive references, see section 6.3 |
 
-hue does not occur in the source code of the Runner. The diagram drafts of the architecture repository also record that the strong isolation of the Runner rests on other mechanisms on Linux, not on HUE, and that a Runner built for HarmonyOS declares itself degraded by default (ohpcd-architecture `图/详细架构/dg_07_worker_app_internals.py:430-431`). Whether the Runner's jobs run in a HUE environment waits for the boss's decision (section 8.4).
+hue does not occur in the source code of the Runner. The diagram drafts of the architecture repository also record that the strong isolation of the Runner rests on other mechanisms on Linux, not on HUE, and that a Runner built for HarmonyOS declares itself degraded by default (the diagram drafts of the company's overall architecture repository). Whether the Runner's jobs run in a HUE environment waits for the boss's decision (section 8.4).
 
 ### 6.3 The ohpcd platform
 
@@ -364,10 +370,10 @@ These matters are passed on by the chief coordinator; this product line does not
 |---|---|---|---|---|
 | P-1 | PolarisTerm | Check which build of this repository the SHA-256 values of the two outputs recorded in `deps/hue.json` correspond to, and tell this product line | The outputs depend on the DevEco Studio used to compile, and there is no release record to compare against today | polaristerm `deps/hue.json:14-15`, `:23-24`; ohpcd-hue `docs/build.zh-CN.md:114` |
 | P-2 | PolarisTerm | Change the documentation's "instructions supported by the build" to match the code: the code also handles `SHELL` and records `USER` | The documentation lists 8 instructions; the code does not handle exactly those 8 | polaristerm `docs/known-limitations.zh-CN.md:55`; `docs/architecture.zh-CN.md:118`; `src/main/hue.ts:1212-1216` |
-| P-3 | PolarisTerm | Agree with this product line on where images are stored, and write it into the documentation on both sides | The image specification and what PolarisTerm writes disagree, and it is unresolved | ohpcd-hue `docs/image-spec.zh-CN.md:55-62`; polaristerm `src/main/index.ts:1577`; ohpcd-architecture `08-详细架构图集.md:119` |
+| P-3 | PolarisTerm | Agree with this product line on where images are stored, and write it into the documentation on both sides | The image specification and what PolarisTerm writes disagree, and it is unresolved | ohpcd-hue `docs/image-spec.zh-CN.md:55-62`; polaristerm `src/main/index.ts:1577`; the records of the company's overall architecture repository |
 | P-4 | PolarisTerm | Confirm whether the one-off job (`hueRun`) is still a product feature: if so, provide an entry point in the user interface; if not, state that the interface is for internal use only | The interface exists in the main process and the preload script, and no caller was found in the user-interface code | polaristerm `src/main/hue.ts:1556`; `src/preload/index.ts:142-143` |
 | P-5 | PolarisTerm | After the boss decides on `libhueshim.so`, change the record of what is taken and the build script to match | The application package carries the file today, and it is not used when jobs run | polaristerm `deps/hue.json:18-23`; `src/main/hue.ts:750-761` |
-| P-6 | PolarisTerm | When the engine logic moves into this repository (if that is decided), change to taking the engine from this repository through the new interface, and update its architecture document | The engine logic is in its main process today | ohpcd-architecture `06-决定记录.md:55`; polaristerm `docs/architecture.zh-CN.md:114-120` |
+| P-6 | PolarisTerm | When the engine logic moves into this repository (if that is decided), change to taking the engine from this repository through the new interface, and update its architecture document | The engine logic is in its main process today | the decision records of the company's overall architecture repository; polaristerm `docs/architecture.zh-CN.md:114-120` |
 | R-1 | ohpcd-runner | After the boss decides whether "the Runner's jobs run in a HUE environment", say whether there are jobs that must run inside a container image | The two have no contact today, and whether HUE is needed depends on the jobs | Section 6.2 |
 | R-2 | ohpcd-runner | If HUE is to be used: start jobs with the command line and environment variables of `hue-init`, and confirm that the outer program being traced is a binary signed with the user certificate | A code comment in PolarisTerm records this as a precondition for running through `hue-init` | ohpcd-hue `runtime/hue_init.c:13-19`; polaristerm `src/main/hue.ts:721-723` |
 | A-1 | ohpcd-artifacts, ohpcd-platform | Together with this product line and PolarisTerm, write down the manifest format of artifacts of category `image`: which fields `hue_meta` has and whether they are mandatory | Today the fields of `hue_meta` appear only in the code of PolarisTerm; the format description of the artifact manifest says only "image = HUE image" | ohpcd-artifacts `internal/schemas/manifest.schema.json:58-65`; polaristerm `src/main/hue.ts:390`, `:432-441` |
@@ -379,9 +385,9 @@ In order. A step that "waits for the boss's decision" also names the correspondi
 
 | Order | What to do | Requirements | Waits for the boss's decision first? |
 |---|---|---|---|
-| 1 | Correct the places where the image specification disagrees with the code, or mark them as planned; wait for the architect's review conclusions first | REQ-07, REQ-19, REQ-24 | No |
+| 1 | Correct the places where the image specification disagrees with the code, or mark them as planned; wait for the architect's review conclusions first | REQ-07, REQ-19, REQ-24 | Yes: section 8.6 |
 | 2 | State the supported range and the boundaries in the README; add this document to the README's table of documents; add the entry for 0.1.0 to the change log | REQ-04, REQ-13, REQ-24 | No |
-| 3 | Build automated tests for the path translation rules and the rewriting of system calls, and run them on a computer that has DevEco Studio | REQ-02, REQ-03, REQ-21 | No (which computer runs them is at the end of this section) |
+| 3 | Build automated tests for the path translation rules and the rewriting of system calls, and run them on a computer that has DevEco Studio | REQ-02, REQ-03, REQ-21 | No (which computer runs them, and how checks on a real device and the signing material are arranged, are at the end of this section) |
 | 4 | Align with PolarisTerm: the storage location of images, the instructions supported by the build, and keeping or dropping the one-off job (P-2 to P-4 in section 6.4) | REQ-06, REQ-07, REQ-16 | No; passed on by the chief coordinator |
 | 5 | Write down a versioning convention for the interface of `hue-init`: which changes must be told to the host application in advance | REQ-16 | No |
 | 6 | Settle the layering plan for the engine logic, then move it into this repository | REQ-25 | Yes: section 8.1 |
@@ -389,39 +395,45 @@ In order. A step that "waits for the boss's decision" also names the correspondi
 | 8 | Set up an official release channel, or state explicitly that the outputs keep being taken from the local build directory | REQ-14, REQ-15 | Yes: section 8.3 |
 | 9 | If the Runner is to use HUE: define the interface and the acceptance together with the Runner product line | R-1, R-2 in section 6.4 | Yes: section 8.4 |
 
-Building the application package and checking on a real device can today only be done on a computer that has Windows and the signing material, and which computer that is has not been decided (ohpcd-architecture `06-决定记录.md:327`). Step 3 is affected by this if its tests are to cover a real device.
+Building the application package and checking on a real device can today only be done on a computer that has Windows and the signing material, and which computer that is has not been decided (section 8.11); who checks on the device and how the signing material is arranged have not been decided either (section 8.12). Step 3 is affected by these two items if its tests are to cover a real device.
 
 ## 8. Matters that need the boss's decision
 
+The "Corresponding sections" at the end of each item say where the same matter is in the [architecture](architecture.md), the [fix plan](fix-plan.md), the [test plan](testing.md) and the [release process](release.md), so that the documents can be looked up in one another; "no counterpart" means that document does not list the item.
+
 ### 8.1 Whether and when the engine logic moves from PolarisTerm into this repository, and in what form
 
-- **Background.** It was confirmed on 2026-12-20 that ohpcd-hue moves in two steps: this time only the runtime (two C source files) and the image specification were moved; the engine logic enters as the second step after layering, at a time to be arranged (ohpcd-architecture `06-决定记录.md:55`). The engine logic is in `src/main/hue.ts` in the main process of PolarisTerm, 1,578 lines (ohpcd-architecture `07-模块分解.md:378`). The boss's instruction of 12-29 says this repository is "in binary form" and "its make-up is rather like that of runner".
+- **Background.** It was confirmed on 2026-12-20 that ohpcd-hue moves in two steps: this time only the runtime (two C source files) and the image specification were moved; the engine logic enters as the second step after layering, at a time to be arranged (the decision records of the company's overall architecture repository). The engine logic is in `src/main/hue.ts` in the main process of PolarisTerm, 1,578 lines (the records of the company's overall architecture repository; B-01 in section 3.2). The boss's instruction of 12-29 says this repository is "in binary form" and "its make-up is rather like that of runner".
 - **Options.**
   1. Do not move it. This repository holds only the runtime; the engine logic stays in PolarisTerm.
-  2. Move it and make it a stand-alone engine program: distributed with the application package and used by PolarisTerm through a command line or an inter-process interface.
+  2. Move it and make it a stand-alone engine program: distributed with the application package and used by PolarisTerm through a command line or an inter-process interface. Like `hue-init`, it then has to be built, signed and taken by the host application (REQ-10, REQ-14), and the release process and the dependency record of PolarisTerm each gain one more artifact.
   3. Move it and make it a code library (a module or package) that PolarisTerm references, without separate distribution.
 - **Recommendation.** Move it as already confirmed. For the form, have the architect propose a layering plan first; judged by the boss's instruction and by "other applications may use it too", option 2 fits better, but it costs the most and needs a layering plan and an effort estimate first.
 - **Impact of leaving it undecided.** The engine code stays in the application repository: the documentation and tests of this repository cannot cover the engine; applications other than PolarisTerm cannot use the engine; and the decision in section 8.4 has no premise either.
+- **Corresponding sections.** Section 9.4 of the architecture; no counterpart in the fix plan, the test plan or the release process.
 
 ### 8.2 Whether `libhueshim.so` keeps being distributed with the application package, or stops being distributed
 
-- **Background.** This repository builds the output (ohpcd-hue `scripts/build.sh:271`), and PolarisTerm puts it into two places of the application package (polaristerm `deps/hue.json:18-23`). The documentation of PolarisTerm states that `LD_PRELOAD` has no effect on this platform's C library, that jobs run only through `hue-init`, and that `libhueshim.so` takes no part (polaristerm `docs/known-limitations.zh-CN.md:54`); when running jobs the code removes `LD_PRELOAD` and the environment variables the shim uses (polaristerm `src/main/hue.ts:750-761`). But the engine still keeps the branch that sets `LD_PRELOAD`; only trace mode removes it, and without `hue-init` these variables stay in the environment (polaristerm `src/main/hue.ts:678-702`, `:756-761`).
+- **Background.** This repository builds the output (ohpcd-hue `scripts/build.sh:271`), and PolarisTerm puts it into two places of the application package (polaristerm `deps/hue.json:18-23`). The documentation of PolarisTerm states that `LD_PRELOAD` has no effect on this platform's C library, that jobs run only through `hue-init`, and that `libhueshim.so` takes no part (polaristerm `docs/known-limitations.zh-CN.md:54`); when running jobs the code removes `LD_PRELOAD` and the environment variables the shim uses (polaristerm `src/main/hue.ts:750-761`). But the engine still keeps the branch that sets `LD_PRELOAD`; only trace mode removes it, and without `hue-init` these variables stay in the environment (polaristerm `src/main/hue.ts:678-702`, `:756-761`). The release process provides that, until this item is decided, every release carries the file; and that when distribution is to stop, two kinds of change are reviewed and passed first, and only then is a version without it released — the build script of this repository no longer compiles and checks it, and PolarisTerm changes its dependency record and staging script to match; the staging script today requires at least two files in the record, so deleting only one entry of the record makes it stop (section 5.3 of the release process). Whether to fix a known defect of the shim (it passes a null pointer to `stat`) also waits for this item (section 4.3 of the fix plan).
 - **Options.**
   1. Stop distributing it: PolarisTerm no longer puts it into the application package; this repository keeps the source, and whether to delete it is reviewed separately.
   2. Keep distributing it with the application package, and state in the documentation that it takes no part in running jobs today.
   3. Keep distributing it and bring it back into use in some scenarios.
+  4. Keep the source, but the build script no longer compiles it by default; it is an optional artifact when needed (option 2 of section 9.3 of the architecture).
 - **Recommendation.** Option 1. It takes no part in running jobs, so distributing it only adds to the size of the application package and to the checking work; whether to keep the source is left to the architect's review of the image specification.
-- **Impact of leaving it undecided.** Every release builds, checks and packages a file that is not used; the README of this repository calls it part of the runtime while the documentation of PolarisTerm says it takes no part, and the two keep disagreeing.
+- **Impact of leaving it undecided.** Every release builds, checks and packages a file that is not used; the README of this repository calls it part of the runtime while the documentation of PolarisTerm says it takes no part, and the two keep disagreeing; batch 7 in section 5 of the fix plan cannot be scheduled.
+- **Corresponding sections.** Section 9.3 of the architecture; section 1.1, section 4.3 and batch 7 of section 5 of the fix plan; section 5.3 and D-4 of section 9 of the release process; section 7.4 of the test plan.
 
 ### 8.3 Whether to set up an official release channel
 
-- **Background.** On 2026-12-20 it was confirmed that the two repositories refer to the outputs by "version + SHA-256", and that before the first Release they are taken from the build results in the sibling directory on the local machine (ohpcd-architecture `06-决定记录.md:55`). `deps/hue.json` of PolarisTerm records no download address, so the outputs can only be taken from the directory named by an environment variable, the local build directory next to the repository, or the cache directory (polaristerm `deps/hue.json:5`; `docs/build.zh-CN.md:92-95`). Pushing, tagging and creating a Release all wait for the user's consent (ohpcd-architecture `06-决定记录.md:55`). On 2026-12-29 the two repositories were pushed to GitHub for the first time; no tag was created and no Release was made (ohpcd-architecture `06-决定记录.md:327`).
+- **Background.** On 2026-12-20 it was confirmed that the two repositories refer to the outputs by "version + SHA-256", and that before the first Release they are taken from the build results in the sibling directory on the local machine (the decision records of the company's overall architecture repository). `deps/hue.json` of PolarisTerm records no download address, so the outputs can only be taken from the directory named by an environment variable, the local build directory next to the repository, or the cache directory (polaristerm `deps/hue.json:5`; `docs/build.zh-CN.md:92-95`). Pushing, tagging and creating a Release all wait for the user's consent (the decision records of the company's overall architecture repository). On 2026-12-29 the two repositories were pushed to GitHub for the first time; no tag was created and no Release was made (the decision records of the company's overall architecture repository). The release process lists "whether to create a Release and fill in a download address in the dependency record" as D-3, and puts two other matters with it: whether to push the local `main` before the build machine has been decided (D-9), and the version number and tag name of the first release (D-5). The reason for the latter is that the dependency record already says 0.1.0, the build it corresponds to is unknown, and the release process suggests that the first release does not reuse 0.1.0 and that the tag is named `v` followed by the version number (section 5.4 of the release process). The fix plan suggests that the fixes of the runtime's defects are released together as the next minor version (0.2.0 suggested), with one signing and one update of the dependency record (section 4.5 of the fix plan).
 - **Options.**
   1. Keep the status quo: keep taking the outputs from the sibling directory on the local machine.
   2. Create a Release in this repository, provide a download address, and record that address in `deps/hue.json` of PolarisTerm.
   3. Put the runtime into the company's artifact repository as an artifact, through the same kind of channel as HUE images.
-- **Recommendation.** Keep option 1 for now, and change to option 2 once it is settled which computer builds the application package and checks on the real device. The reason is that the SHA-256 of the outputs depends on the DevEco Studio used to compile (ohpcd-hue `docs/build.zh-CN.md:114`) and that signing depends on the signing tool; only when the place of building is settled are the released outputs stable.
-- **Impact of leaving it undecided.** A computer that has neither the local build directory nor the cache of `ohpcd-hue` cannot build PolarisTerm; the SHA-256 recorded in `deps/hue.json` corresponds to no release.
+- **Recommendation.** Keep option 1 for now, and change to option 2 once it is settled which computer builds the application package and checks on the real device (section 8.11). The reason is that the SHA-256 of the outputs depends on the DevEco Studio used to compile (ohpcd-hue `docs/build.zh-CN.md:114`) and that signing depends on the signing tool; only when the place of building is settled are the released outputs stable. The first release takes a new version number and does not reuse 0.1.0; the tag is named `v` followed by the version number (the suggestion of section 5.4 of the release process).
+- **Impact of leaving it undecided.** A computer that has neither the local build directory nor the cache of `ohpcd-hue` cannot build PolarisTerm; the SHA-256 recorded in `deps/hue.json` corresponds to no release; without release records and archived artifacts, a rollback is impossible when something goes wrong (section 8 of the release process).
+- **Corresponding sections.** Sections 1, 6, 8 and D-1, D-3, D-5 and D-9 of section 9 of the release process; D-1 and D-5 of section 1.1 and section 4.5 of the fix plan. D-6 of section 9 of the release process (which side's role changes the dependency record) and D-8 (where the release records and the archived artifacts are kept) are matters of roles and process, not of product requirements, and are not listed here.
 
 ### 8.4 Whether applications other than PolarisTerm (including the Runner) run jobs in a HUE environment
 
@@ -432,7 +444,103 @@ Building the application package and checking on a real device can today only be
   3. Run all of the Runner's jobs in a HUE environment.
 - **Recommendation.** Option 1. When a kind of job that really needs the tools of a container image appears, evaluate option 2.
 - **Impact of leaving it undecided.** The impact is small: the two have no contact today, and the interface can keep evolving only as PolarisTerm needs; if HUE is to be used later, the interface convention and the acceptance can be added then.
+- **Corresponding sections.** No counterpart in the architecture, the fix plan, the test plan or the release process.
 
+### 8.5 Whether HUE is to be a security boundary
+
+- **Background.** HUE is not a security boundary today: the environment runs with the application's own permissions and uses no mount points, overlay file system or chroot; paths under the real home directory are left untranslated except under `usr/local` and `.hue`, and paths inside the system directory whitelist are not translated either (section 5, C-08 in section 3.3). Yet the image specification uses isolation terms such as "blocked" and "refuses to write" (C-09 to C-11 in section 3.3), so that readers assume there is isolation. The fix plan places four fixes behind "being a security boundary": the complete handling of `..` in paths, the resolution of symbolic links, relative paths and directory descriptors, and making a system call fail instead of running it with the original path when it cannot be translated. They change which files programs see, and the resolution of symbolic links needs a feasibility assessment first (section 4.1 of the fix plan).
+- **Options.**
+  1. State explicitly that it is not a security boundary: the documentation states the boundaries truthfully (section 5, REQ-24), and the isolation terms in the image specification are changed into descriptions of the current state; the four fixes in section 4.1 of the fix plan are not done and are written into the known limits.
+  2. Make it a security boundary: complete path normalisation, the handling of symbolic links, all system calls that take a path and a deny list, and provide a threat model and tests. Rewriting paths with ptrace has an inherent ceiling, and whether the requirement can be met has to be assessed first.
+- **Recommendation.** Option 1. HUE is positioned as a compatibility layer that lets the software of an image run on the device (section 1); jobs that need isolation should use another mechanism. The statement of boundaries in section 5 and the recommendation in section 8.4 both take option 1 as their premise.
+- **Impact of leaving it undecided.** The documentation does not know which wording to use, and REQ-19 and REQ-24 cannot be closed; every new feature restarts the argument over how much isolation there should be; users who rely on the image specification may expose files to jobs that should not be exposed; the four fixes in section 4.1 of the fix plan never get scheduled.
+- **Corresponding sections.** Section 9.1 of the architecture; D-3 of section 1.1 and section 4.1 of the fix plan; no counterpart in the test plan or the release process.
+
+### 8.6 Which side is authoritative when the image specification and the code disagree
+
+- **Background.** Section 3.3 lists 14 places where the documents describe something that does not exist or is different; most of them are places where the image specification describes a practice that was later not implemented or changed (REQ-19). The image specification was finalised on 2026-10-15, and the file header of `hue-init` names a version of 2026-10-16 (section 9.2 of the architecture). One of them is where images are stored: the specification gives two places, and PolarisTerm actually uses a third (C-07 in section 3.3, P-3 in section 6.4). In the fix plan, whether the overlay moves into the tracer and how the translation table in section 4 of the image specification is changed both wait for this item (sections 4.2 and 6 of the fix plan).
+- **Options.**
+  1. The code is authoritative; rewrite the image specification: the translation rules are maintained only in the how-it-works document, and the specification keeps only the directory layout, format and platform constraints of images; what is not implemented (the whiteout of the overlay, the `/etc` overlay, blocking) is marked as planned or removed.
+  2. The specification is authoritative; change the code to implement what it describes: the overlay has to move into the tracer (section 4.2 of the fix plan), and the deny list and the complete resolution of paths are the same batch of work as option 2 of section 8.5.
+  3. Keep both, each with a note.
+- **Recommendation.** Option 1. For where images are stored, the specification is changed to match the implementation of PolarisTerm (section 9.6 of the architecture).
+- **Impact of leaving it undecided.** The `etc/` that image authors prepare according to the specification is not used; new developers have to read the code to know the real behaviour; the inconsistencies in section 3.3 keep growing as the two sides change separately; step 1 of section 7 and section 4.2 of the fix plan cannot start.
+- **Corresponding sections.** Sections 9.2 and 9.6 of the architecture; D-4 of section 1.1, section 4.2 and section 6 of the fix plan; no counterpart in the test plan or the release process.
+
+### 8.7 What should happen to a job when `hue-init` is missing
+
+- **Background.** When PolarisTerm runs a one-off job and `.hue-bin/hue-init` does not exist, it runs the job directly with the system's shell, without any path translation (B-09 in section 3.2); in the same situation a terminal session reports an error, so the two are inconsistent. The exit code of the job looks normal, but the job ran on the device's file system (PB-11 in section 2 and section 7.3 of the fix plan).
+- **Options.**
+  1. The job reports an error too, consistent with terminal sessions: the job ends with a clear error, and the log states the reason.
+  2. Keep the fallback, but mark "this job did not go through translation" in the job record and the log.
+  3. Keep the current behaviour.
+- **Recommendation.** Option 1. This is a change of behaviour on the side of PolarisTerm; once it is decided, it is passed on by the chief coordinator (section 7.5 of the fix plan).
+- **Impact of leaving it undecided.** When the result of a job cannot be trusted, nothing says so; the behaviour of jobs and of terminal sessions in the same situation keeps being inconsistent.
+- **Corresponding sections.** Sections 7.3 and 7.5 of the fix plan; section 5.1 of the architecture describes the current state; no counterpart in the test plan or the release process.
+
+### 8.8 How to handle absolute symbolic links in images
+
+- **Background.** The tracer rewrites arguments only at the entry of the system call, and the kernel does not pass it again when it resolves a symbolic link. Images of common Linux distributions contain many symbolic links that point at absolute paths (for example commands under `/usr/bin` pointing at files under `/etc/alternatives`); in HUE these links resolve to paths on the device, and programs cannot find the files. This is a boundary of the current approach, not an oversight in one place (PB-08 in section 2 and section 7.2 of the fix plan).
+- **Options.**
+  1. The image specification requires symbolic links to be relative, and PolarisTerm rewrites absolute links into relative ones when it imports an image; `hue-init` does not change. This needs PolarisTerm's cooperation, and how links are kept at import time has to be confirmed first.
+  2. As part of being a security boundary, the tracer resolves paths component by component (option 2 of section 8.5).
+  3. Accept the current state and write it into the known limits.
+- **Recommendation.** First write it into the documentation truthfully as in option 3 (section 5, REQ-24); once section 8.5 is decided as "not a security boundary", evaluate option 1. Rewriting links at import time only affects the links already in the image; links created while a job runs are handled by section 3.10 of the fix plan.
+- **Impact of leaving it undecided.** Some commands in images of this kind cannot be used in HUE, and users do not know why; whether the image specification (REQ-07) should state a requirement on symbolic links has no basis either.
+- **Corresponding sections.** Sections 7.2 and 7.5 of the fix plan; section 7.3 of the architecture records this as a boundary of the current approach; no counterpart in the test plan or the release process.
+
+### 8.9 Whether `SIGSTOP` and `SIGTSTP` should be able to stop a program
+
+- **Background.** The tracer drops the four signals `SIGSTOP`, `SIGTSTP`, `SIGTTIN` and `SIGTTOU`, so Ctrl-Z has no effect in a terminal session and programs cannot stop by these signals (PB-19 in section 2 and section 7.4 of the fix plan). The reason is that tracing started the way it is today cannot tell "the `SIGSTOP` that comes with a newly traced process" from "a `SIGSTOP` the program received itself"; to support it, tracing has to start another way and group stops have to be observed, and the change is in the core of the trace loop.
+- **Options.**
+  1. Do not support it; write it into the known limits.
+  2. Support it, as a separate change after batch 3 of the fix plan.
+- **Recommendation.** Decide by what terminal sessions actually need; until then, treat it as option 1. The suggestion of the fix plan is for the project manager to decide it, and the boss may also decide it directly.
+- **Impact of leaving it undecided.** Ctrl-Z has no effect in a terminal session; nothing else is affected.
+- **Corresponding sections.** Section 7.4 of the fix plan; no counterpart in the architecture, the test plan or the release process.
+
+### 8.10 Whether `hue-init` may make a traced process call `mmap` to allocate the scratch area
+
+- **Background.** When `hue-init` rewrites a path, it keeps the translated path in a scratch area below the stack pointer of the traced thread; when it cannot be written, the call goes ahead with the original path (section 5). In threads with a small stack, that address range may also fall onto other memory and corrupt other data (section 3.11 of the fix plan). The fix has two stages: the first stage makes sure no other memory is corrupted any more, at the price that in threads with a small stack the path is not rewritten and the call runs with the original path and is reported; in the second stage the tracer saves the registers, turns the call into `mmap` and restores them afterwards, so that the scratch area gets memory of its own. The second stage is a common technique for debuggers and uses the same ptrace features as today, but it is a new mechanism for this repository and has not been tried on a device (section 7.1 of the fix plan).
+- **Options.**
+  1. Agree; carry it out as batch 4 of section 5 of the fix plan and verify it on a device first.
+  2. Do not agree; stop at the first stage and write "not rewritten in threads with small stacks" into the known limits.
+- **Recommendation.** Option 1, after batch 3: first count on a device how often the first stage reports the situation, then decide whether it is worth doing. This item may be decided by the boss or confirmed by the chief architect (the premise of batch 4 in section 5 of the fix plan).
+- **Impact of leaving it undecided.** Path calls in threads with small stacks keep running with the original path; until the first stage is merged, there is not even a report of how common the situation is.
+- **Corresponding sections.** Section 3.11, batch 4 of section 5 and section 7.1 of the fix plan; no counterpart in the architecture, the test plan or the release process.
+
+### 8.11 On which computer building and signing are done
+
+- **Background.** The build script accepts only the OpenHarmony SDK that comes with DevEco Studio. The computer used for developing and committing today does not have it, so the build script and its check both end with exit code 4 (section 1.3 of the test plan), and continuous integration does not compile either (A-11 in section 3.1). So no new artifact can be produced today, and the SHA-256 in the dependency record corresponds to no release (section 8.3). If the build machine is another computer, it takes the commit from the remote repository, so pushing has to move to before the build (section 2.2 of the release process).
+- **Options.**
+  1. Designate a Windows computer with DevEco Studio to build, check and sign, and hand the artifacts together with `SHA256SUMS` to testing.
+  2. Install DevEco Studio on the computer used today. Whether it has a Linux version has not been verified; whether the signing material is to be kept on that computer as well has to be decided separately (section 8.12).
+  3. Install the SDK on the continuous integration runners and build automatically on every commit, without signing. This can be adopted together with option 1.
+- **Recommendation.** Option 1. Only once it is settled can section 8.3 (the release channel) and section 8.12 (checks on a real device) be arranged.
+- **Impact of leaving it undecided.** There are no artifacts: the acceptance criteria of REQ-14 and REQ-15 and the tests of REQ-21 that have to run on a real device cannot start; nobody has verified the success path and the checks of the build script; the fixes in section 3 of the fix plan that concern the tracing part can only be coded and reviewed, not compile-checked or verified on a real device (section 4.4 of the fix plan).
+- **Corresponding sections.** Section 7.1 of the test plan; section 2.2, section 6 and D-1 of section 9 of the release process; D-1 of section 1.1 and section 4.4 of the fix plan.
+
+### 8.12 How checks on a real device and the signing material are arranged
+
+- **Background.** Tests on a real device need the signed `hue-init`, an image laid out according to the image specification, and helper programs written for the tests; every executable in an image must be signed with the user certificate (REQ-11). Whether a self-signed `hue-init` can run on a device is not stated in the documentation and has not been verified (section 9). The build script supports both self-signing and signing with a certificate, and the certificate and the passphrase are read only from environment variables (REQ-10, REQ-12); which of them a release uses, who keeps the material, and who checks on which device have not been settled.
+- **Options.**
+  1. Designate a test device and a person who keeps the signing material, and have that person sign the programs used in the tests on the build machine; releases are signed with a certificate.
+  2. At first use only a self-signed `hue-init` and find out whether it can run on a device. The helper programs cannot be used without signing, so some test cases cannot be done.
+  3. Move the tests on a real device as a whole to the stage of integration with PolarisTerm, done by the people responsible for PolarisTerm.
+- **Recommendation.** First take the first step of option 2 and find out whether a self-signed `hue-init` can run on a device; then proceed as in option 1, arranged together with section 8.11 (the suggestions of section 7.3 of the test plan and of D-2 and D-7 in section 9 of the release process).
+- **Impact of leaving it undecided.** The core behaviour of `hue-init` — path translation, exit codes, signals and child processes — today rests only on documentation and code reading, and this product line has no record of ever running it (section 7.3 of the test plan); the runtime requirements of this document (REQ-01 to REQ-04) have not been verified on a device.
+- **Corresponding sections.** Section 7.3 of the test plan; section 3 and D-2 and D-7 of section 9 of the release process; section 5 of the fix plan states what verification on a real device needs after its batch table but does not list it as an item; no counterpart in the architecture.
+
+### 8.13 Whether a cross tool chain may be downloaded onto the local machine
+
+- **Background.** Since the split, the path translation part can be unit-tested on the local machine, and the syntax of `runtime/hue_init.c` can be checked with a stand-in header (`scripts/test_host.sh`); but the tracing part cannot be compiled for AArch64 and cannot run on the local machine, and continuous integration does not compile either. With an aarch64 cross tool chain installed, whether `runtime/hue_init.c` compiles for aarch64 can be checked on the local machine, and `hue-init` can be tried in qemu-user (section 7.2 of the test plan).
+- **Options.**
+  1. Do not download it. Compilation problems are found only once there is a build machine (section 8.11).
+  2. Allow the aarch64 tool chain and qemu-user that come with the distribution to be installed in continuous integration or on the local machine. They target glibc, not the target platform, and serve only to find compilation errors and to make rough trial runs.
+  3. Look for an aarch64 tool chain that targets musl. It is closer to the target, but its source has to be reviewed separately.
+- **Recommendation.** Option 2, as a low-cost check, with a note in the result that it is not the official build (the suggestion of section 7.2 of the test plan).
+- **Impact of leaving it undecided.** Compilation errors that appear only under the aarch64 or musl headers cannot be found by any check today; continuous integration covers `runtime/hue_init.c` not at all. This item bears on product requirements only through the verification of REQ-21 (tests of the runtime) and REQ-04 (supported platforms).
+- **Corresponding sections.** Section 7.2 and section 6.2 of the test plan; D-2 of section 1.1 of the fix plan; no counterpart in the architecture or the release process.
 ## 9. What has not been verified
 
 - This round only read code and documents; nothing was built or run on a device.
@@ -443,5 +551,5 @@ Building the application package and checking on a real device can today only be
 - For callers of the one-off job (`hueRun`), only the tracked files of the PolarisTerm repository were searched; untracked files were not searched and the application was not run.
 - Whether the general artifact repository currently has entries for HUE images, and what those entries contain, has not been verified: it was not accessed in this round; only the part of the code that reads these fields was read.
 - How the Runner executes jobs on HarmonyOS rests on the diagram drafts of the architecture repository; the Runner's code was not read to verify it.
-- Of the records about HUE in the architecture repository, only the lines that mention HUE in files 06, 07, 08 and others were checked; the files were not read in full.
+- Of the records about HUE in the company's overall architecture repository, only the lines that mention HUE were checked; the files were not read in full.
 - Whether the English and Chinese versions correspond paragraph by paragraph was checked by hand, not with a tool.
