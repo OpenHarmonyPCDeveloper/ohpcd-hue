@@ -58,6 +58,42 @@
 #define NT_PRSTATUS 1
 #endif
 
+/* 与处理器架构有关的部分在这里按架构选择（修复方案 9.2 的做法一）。
+ * 定义了 HUE_HOST_TEST 并且是 x86_64 时用 x86_64 的一份：只有本机的宿主侧测试（scripts/test_trace_host.sh）这样编译，
+ * 为的是能在本机用真实的子进程运行跟踪循环。其他情况一律是 aarch64 的一份，scripts/build.sh 不定义 HUE_HOST_TEST，
+ * 正式构建走的就是它；aarch64 的一份展开之后与原来直接写的记号相同，不定义 HUE_HOST_TEST 时这个文件的预处理输出
+ * 与加入这个选择块之前逐字节相同。 */
+#if defined(HUE_HOST_TEST) && defined(__x86_64__)
+#define HUE_HOST_X86_64 1
+#else
+#define HUE_HOST_X86_64 0
+#endif
+
+#if HUE_HOST_X86_64
+#include <sys/syscall.h>
+#define hue_regs struct user_regs_struct   /* <sys/user.h>，216 字节 */
+#define HUE_REG_RET(r) (r).rax
+#define HUE_REG_NR(r)  (r).orig_rax
+#define HUE_REG_SP(r)  (r).rsp
+/* 第 idx 个参数（0 到 5）所在寄存器的地址：rdi、rsi、rdx、r10、r8、r9，在结构体里不连续 */
+static unsigned long long *hue_arg_reg(hue_regs *r, unsigned long idx) {
+  switch (idx) {
+    case 0: return &r->rdi;
+    case 1: return &r->rsi;
+    case 2: return &r->rdx;
+    case 3: return &r->r10;
+    case 4: return &r->r8;
+    default: return &r->r9;
+  }
+}
+#else
+#define hue_regs struct user_pt_regs
+/* 这三个宏展开之后必须与原来直接写的记号完全相同（HUE_REG_RET(regs) 展开成 regs.regs[0]），所以不加括号 */
+#define HUE_REG_RET(r) r.regs[0]   /* x0：返回值 */
+#define HUE_REG_NR(r)  r.regs[8]   /* x8：系统调用号 */
+#define HUE_REG_SP(r)  r.sp
+#endif
+
 /* PTRACE_GET_SYSCALL_INFO（UAPI，musl sys/ptrace.h 不带，手工补） */
 #ifndef PTRACE_GET_SYSCALL_INFO
 #define PTRACE_GET_SYSCALL_INFO 0x420e
@@ -76,6 +112,24 @@ struct hue_syscall_info {
   };
 };
 
+/* 系统调用编号表：aarch64 的 14 行原样不动；x86_64 的一份只在宿主侧测试里用到，编号取自 <sys/syscall.h> 的 SYS_* 宏。
+ * 往表里加系统调用时两份都要加（修复方案 3.10）；aarch64 的编号只能在真机上核对 */
+#if HUE_HOST_X86_64
+#define SC_statx        SYS_statx
+#define SC_getcwd       SYS_getcwd
+#define SC_chdir        SYS_chdir
+#define SC_mkdirat      SYS_mkdirat
+#define SC_unlinkat     SYS_unlinkat
+#define SC_symlinkat    SYS_symlinkat
+#define SC_linkat       SYS_linkat
+#define SC_renameat     SYS_renameat
+#define SC_truncate     SYS_truncate
+#define SC_faccessat    SYS_faccessat
+#define SC_openat       SYS_openat
+#define SC_readlinkat   SYS_readlinkat
+#define SC_newfstatat   SYS_newfstatat
+#define SC_execve       SYS_execve
+#else
 /* aarch64 syscall numbers */
 #define SC_statx        291
 #define SC_getcwd       17
@@ -91,6 +145,7 @@ struct hue_syscall_info {
 #define SC_readlinkat   78
 #define SC_newfstatat   79
 #define SC_execve       221
+#endif
 
 /* read_string 在 PATH_MAX 之内没有找到结尾的空字符时返回的值：路径过长 */
 #define HUE_STRING_TOO_LONG (-1)
@@ -139,7 +194,7 @@ static unsigned long write_scratch(pid_t pid, unsigned long sp, const char *str)
 /* syscall 进入时改写路径参数：写 scratch + 改寄存器 */
 static void rewrite_path_arg(pid_t pid, unsigned long arg_idx,
                              unsigned long path_addr, unsigned long sp,
-                             struct user_pt_regs *regs) {
+                             hue_regs *regs) {
   char orig[PATH_MAX], translated[PATH_MAX];
   int n = read_string(pid, path_addr, orig, PATH_MAX);
   if (n < 0) {
@@ -158,9 +213,13 @@ static void rewrite_path_arg(pid_t pid, unsigned long arg_idx,
 
   if (g_debug) fprintf(stderr, "[hue] pid=%d sc-path %s → %s\n", pid, orig, translated);
 
-  /* 更新对应参数寄存器 x0..x5 */
+  /* 更新对应参数寄存器：aarch64 的 x0..x5（regs[0]..regs[5]） */
   if (arg_idx < 6) {
+#if HUE_HOST_X86_64
+    *hue_arg_reg(regs, arg_idx) = new_addr;
+#else
     regs->regs[arg_idx] = new_addr;
+#endif
     struct iovec iov = { regs, sizeof(*regs) };
     if (ptrace(PTRACE_SETREGSET, pid, NT_PRSTATUS, &iov) == -1) {
       if (g_debug) fprintf(stderr, "[hue] SETREGSET failed: %s\n", strerror(errno));
@@ -213,18 +272,18 @@ static unsigned long cwd_buf_take(pid_t pid) {
 
 /* getcwd 出口：buf 内物理路径反翻译回容器视角，并改写返回长度 */
 static void handle_getcwd_exit(pid_t pid, unsigned long buf) {
-  struct user_pt_regs regs;
+  hue_regs regs;
   memset(&regs, 0, sizeof(regs));
   struct iovec iov = { &regs, sizeof(regs) };
   if (ptrace(PTRACE_GETREGSET, pid, NT_PRSTATUS, &iov) == -1) return;
-  if ((long)regs.regs[0] <= 0) return;  /* getcwd 失败 */
+  if ((long)HUE_REG_RET(regs) <= 0) return;  /* getcwd 失败 */
   char phys[PATH_MAX], virt[PATH_MAX];
   if (read_string(pid, buf, phys, PATH_MAX) <= 0) return;
   if (!reverse_translate(phys, virt, PATH_MAX)) return;
   size_t vl = strlen(virt);
-  if (vl + 1 > (size_t)regs.regs[0]) return;  /* 调用方缓冲放不下：保物理路径 */
+  if (vl + 1 > (size_t)HUE_REG_RET(regs)) return;  /* 调用方缓冲放不下：保物理路径 */
   write_back(pid, buf, virt);
-  regs.regs[0] = vl + 1;
+  HUE_REG_RET(regs) = vl + 1;
   struct iovec wiov = { &regs, sizeof(regs) };
   ptrace(PTRACE_SETREGSET, pid, NT_PRSTATUS, &wiov);
   if (g_debug) fprintf(stderr, "[hue] pid=%d getcwd rev %s\n", pid, virt);
@@ -252,7 +311,7 @@ static void handle_syscall_entry(pid_t pid, unsigned long nr,
   }
   if (path_arg < 0 || !args[path_arg]) return;
 
-  struct user_pt_regs regs;
+  hue_regs regs;
   memset(&regs, 0, sizeof(regs));
   struct iovec rov = { &regs, sizeof(regs) };
   if (ptrace(PTRACE_GETREGSET, pid, NT_PRSTATUS, &rov) == -1) return;
@@ -335,13 +394,17 @@ int main(int argc, char **argv) {
         if (cbuf) handle_getcwd_exit(got, cbuf);
         /* 回退：toggle 表 */
         if (toggle_is_enter(got)) {
-          struct user_pt_regs regs;
+          hue_regs regs;
           memset(&regs, 0, sizeof(regs));
           struct iovec rov = { &regs, sizeof(regs) };
           if (ptrace(PTRACE_GETREGSET, got, NT_PRSTATUS, &rov) == 0) {
             unsigned long args[6];
+#if HUE_HOST_X86_64
+            for (int i = 0; i < 6; i++) args[i] = *hue_arg_reg(&regs, i);
+#else
             for (int i = 0; i < 6; i++) args[i] = regs.regs[i];
-            handle_syscall_entry(got, regs.regs[8], args, regs.sp);
+#endif
+            handle_syscall_entry(got, HUE_REG_NR(regs), args, HUE_REG_SP(regs));
           }
         }
       }

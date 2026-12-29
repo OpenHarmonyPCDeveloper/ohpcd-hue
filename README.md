@@ -61,6 +61,7 @@ cache and from a download have to have the recorded SHA-256.
 | [`runtime/hue_path.h`](runtime/hue_path.h) | Its header file |
 | [`scripts/build.sh`](scripts/build.sh) | Build, check and sign |
 | [`scripts/test_host.sh`](scripts/test_host.sh) | Host-side unit tests and syntax checks; needs only gcc |
+| [`scripts/test_trace_host.sh`](scripts/test_trace_host.sh) | Compiles `hue-init` for x86_64 (`-DHUE_HOST_TEST` selects the x86_64 register layout and system call numbers in `runtime/hue_init.c`) and runs its trace loop on the host with the cases H-01 to H-14 of the fix plan; needs gcc on an x86_64 host. It does not replace the compile with the target toolchain or the tests on a device |
 | [`tests/`](tests/) | The host-side unit tests (`tests/test_hue_path.c`), the stub header used for the syntax check of `hue-init`, and `tests/helper/hue-test-helper.c`: the source of a helper program for tests on a device. It compiles with gcc on the host; compiling it with the SDK, signing it and running it on a device wait for the build machine and a device |
 | [`docs/`](docs/) | Documentation |
 | [`VERSION`](VERSION) | Version of the repository |
@@ -72,6 +73,7 @@ scan before you commit:
 
 ```bash
 bash scripts/test_host.sh             # unit tests of the path translation, syntax checks
+bash scripts/test_trace_host.sh       # x86_64 hue-init runs its trace loop on the host (x86_64 only)
 scripts/build.sh --check
 python scripts/scan_before_commit.py
 python scripts/check_doc_pairs.py     # the English and Chinese documents have the same sections
