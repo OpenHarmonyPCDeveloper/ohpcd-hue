@@ -10,8 +10,12 @@ the company's overall architecture repository is written only as "the decision r
 repository" or a phrase of that kind, without its repository name, file names and line numbers.
 Addition of 2026-12-29: this repository has moved the reading of the configuration, `translate_path` and
 `reverse_translate` from `runtime/hue_init.c` to `runtime/hue_path.c`; the bases that concern these functions point at
-`runtime/hue_path.c`, and the line numbers of ohpcd-hue have been checked again against 8ee8462. This file only describes;
-it changes no program. Nothing was built with the build script or run on a device.
+`runtime/hue_path.c`, and the line numbers of ohpcd-hue have been checked again against 8ee8462.
+Addition of 2026-12-29: the current state of continuous integration and of the helper program for the tests on a real
+device is updated against 3bc8be7, and the line numbers of `.github/workflows/ci.yml` are those of that commit. Compared
+with 8ee8462, 3bc8be7 does not change the files under `runtime/`, `scripts/build.sh` or `scripts/test_host.sh`, so the
+line numbers that refer to them are unchanged. This file only describes; it changes no program. Nothing was built with the
+build script or run on a device.
 -->
 
 This document says what HUE is, who uses it, what it can do today, what still has to be done, and which matters wait for the boss (the owner of the ohpcd project group). It states only facts that were checked, each with its basis; what was not verified is listed in section 9.
@@ -81,7 +85,7 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 | A-08 | Build, check and sign script: cross-compiles the two outputs, checks their architecture, type, needed libraries and exported symbols; `--sign` signs `hue-init` and reads the signature back | ohpcd-hue `scripts/build.sh:54-62`, `:125-188`, `:204-258` |
 | A-09 | Every build writes `dist/SHA256SUMS` | ohpcd-hue `scripts/build.sh:288-295` |
 | A-10 | Pre-commit scan: looks for credentials, internal addresses, personal paths and file names that should not be committed; it has its own tests | ohpcd-hue `scripts/scan_before_commit.py:2-14`; `scripts/scan_before_commit_test.py:1-5` |
-| A-11 | Continuous integration: checks the script's syntax and usage output, and scans all tracked files; it does not compile | ohpcd-hue `.github/workflows/ci.yml:17-22` |
+| A-11 | Continuous integration: checks the syntax, the usage output and the exit codes of the build script; scans all tracked files and runs the tests of the scanner itself; runs the host-side unit tests and the syntax check of `runtime/hue_init.c` (`scripts/test_host.sh`); checks the syntax of the shim (warnings are only reported); checks that the Chinese and English documents come in pairs. It does not compile | ohpcd-hue `.github/workflows/ci.yml:20-32` |
 | A-12 | Documents: README, how it works, image specification and build, each in Chinese and English | ohpcd-hue `README.zh-CN.md:32-36` |
 | A-13 | Version file, currently 0.1.0 | ohpcd-hue `VERSION:1` |
 | A-14 | Contribution rules: commits carry a Developer Certificate of Origin; documents under `docs/` come in Chinese and English; documents contain no personal paths or internal addresses | ohpcd-hue `CONTRIBUTING.zh-CN.md:45-48`, `:57-65` |
@@ -129,7 +133,7 @@ The "repository" named with each basis is where the evidence is: ohpcd-hue is th
 | C-11 | Tamper protection: write permission removed after deployment; `~/.hue` is a read-only area that the runtime refuses to write to; sha256 is checked when an image is activated | None of these are in the code of this repository; `hue-init` only maps the path of `~/.hue` | ohpcd-hue `docs/image-spec.zh-CN.md:143-150`; `runtime/hue_path.c:128-131` |
 | C-12 | Basic tools are "copies of the device's system binaries", then signed | A code comment in PolarisTerm records the opposite measurement: copies of system binaries cannot be executed | ohpcd-hue `docs/image-spec.zh-CN.md:68`; polaristerm `src/main/hue.ts:1343-1345`, `:1265-1267` |
 | C-13 | Change log | Only the template and an Unreleased section (recording the split and batch 1); there is no entry for 0.1.0 | ohpcd-hue `CHANGELOG.md:1-46` |
-| C-14 | Tests of the runtime | The path translation part has unit tests: `tests/test_hue_path.c` is compiled and run on the local machine with gcc by `scripts/test_host.sh`; at 8ee8462 it has 58 test cases with 167 inputs and covers the reading of the configuration and the path translation (including the reverse translation used by `getcwd`), but not the tracing part. Continuous integration does not compile and does not run these tests; adding them to continuous integration is queued for the developer, and the repository has no corresponding change yet | ohpcd-hue `tests/test_hue_path.c`; `scripts/test_host.sh:64-78`; `.github/workflows/ci.yml:17-22` |
+| C-14 | Tests of the runtime | The path translation part has unit tests: `tests/test_hue_path.c` is compiled and run with gcc by `scripts/test_host.sh`; at 8ee8462 it has 58 test cases with 167 inputs and covers the reading of the configuration and the path translation (including the reverse translation used by `getcwd`), but not the tracing part. At 3bc8be7 continuous integration runs these tests as well; their result on the hosted runner has not been seen yet | ohpcd-hue `tests/test_hue_path.c`; `scripts/test_host.sh:64-78`; `.github/workflows/ci.yml:28` |
 
 The places where the image specification disagrees with the code are being reviewed separately by the architect; this section only lists the comparison.
 
@@ -295,9 +299,9 @@ Priority is one of three: Must, Should, May. Status is one of three: Present, Pa
 
 **REQ-21 Tests of the runtime**　Priority: Must　Status: Partly
 
-- Description: the reading of the configuration, the path translation rules and the reverse translation used by `getcwd` have unit tests (`tests/test_hue_path.c`, compiled and run on the local machine with gcc by `scripts/test_host.sh`; no DevEco Studio is needed; at 8ee8462 it has 58 test cases with 167 inputs). The tracing part (the rewriting when a system call is entered, writing back when `getcwd` returns, exit codes, signals, child processes) has no automated tests yet; they have to be compiled on a computer that has DevEco Studio and run on a device.
-- Acceptance criteria: every translation rule has a test case (done); the tests can be run with one command (met for the path translation part: `scripts/test_host.sh`); the tracing part has automated test cases on a device; continuous integration runs the host-side tests; the test results are written into the pull request.
-- Basis: ohpcd-hue `tests/test_hue_path.c`; `scripts/test_host.sh:64-78`; `.github/workflows/ci.yml:17-22` (continuous integration does not compile and does not run these tests).
+- Description: the reading of the configuration, the path translation rules and the reverse translation used by `getcwd` have unit tests (`tests/test_hue_path.c`, compiled and run with gcc by `scripts/test_host.sh`; no DevEco Studio is needed; at 8ee8462 it has 58 test cases with 167 inputs). The tracing part (the rewriting when a system call is entered, writing back when `getcwd` returns, exit codes, signals, child processes) has no automated tests yet; they have to be compiled on a computer that has DevEco Studio and run on a device.
+- Acceptance criteria: every translation rule has a test case (done); the tests can be run with one command (met for the path translation part: `scripts/test_host.sh`); the tracing part has automated test cases on a device; continuous integration runs the host-side tests (added to the continuous integration configuration; their result on the hosted runner has not been seen yet); the test results are written into the pull request.
+- Basis: ohpcd-hue `tests/test_hue_path.c`; `scripts/test_host.sh:64-78`; `.github/workflows/ci.yml:28` (continuous integration runs the host-side tests and does not compile).
 
 **REQ-22 Checking the build outputs**　Priority: Should　Status: Present (this repository)
 
@@ -527,7 +531,7 @@ The "Corresponding sections" at the end of each item say where the same matter i
 
 ### 8.12 How checks on a real device and the signing material are arranged
 
-- **Background.** Tests on a real device need the signed `hue-init`, an image laid out according to the image specification, and helper programs written for the tests; every executable in an image must be signed with the user certificate (REQ-11). Whether a self-signed `hue-init` can run on a device is not stated in the documentation and has not been verified (section 9). The build script supports both self-signing and signing with a certificate, and the certificate and the passphrase are read only from environment variables (REQ-10, REQ-12); which of them a release uses, who keeps the material, and who checks on which device have not been settled.
+- **Background.** Tests on a real device need the signed `hue-init`, an image laid out according to the image specification, and helper programs written for the tests; the source of the helper program is written (`tests/helper/hue-test-helper.c`, which uses only the C library and pthread and compiles without warnings with gcc on the host), while compiling it with the SDK and signing it have to wait for the build machine; every executable in an image must be signed with the user certificate (REQ-11). Whether a self-signed `hue-init` can run on a device is not stated in the documentation and has not been verified (section 9). The build script supports both self-signing and signing with a certificate, and the certificate and the passphrase are read only from environment variables (REQ-10, REQ-12); which of them a release uses, who keeps the material, and who checks on which device have not been settled.
 - **Options.**
   1. Designate a test device and a person who keeps the signing material, and have that person sign the programs used in the tests on the build machine; releases are signed with a certificate.
   2. At first use only a self-signed `hue-init` and find out whether it can run on a device. The helper programs cannot be used without signing, so some test cases cannot be done.
@@ -544,7 +548,7 @@ The "Corresponding sections" at the end of each item say where the same matter i
   2. Allow the aarch64 tool chain and qemu-user that come with the distribution to be installed in continuous integration or on the local machine. They target glibc, not the target platform, and serve only to find compilation errors and to make rough trial runs.
   3. Look for an aarch64 tool chain that targets musl. It is closer to the target, but its source has to be reviewed separately.
 - **Recommendation.** Option 2, as a low-cost check, with a note in the result that it is not the official build (the suggestion of section 7.2 of the test plan).
-- **Impact of leaving it undecided.** Compilation errors that appear only under the aarch64 or musl headers cannot be found by any check today; continuous integration covers `runtime/hue_init.c` not at all. This item bears on product requirements only through the verification of REQ-21 (tests of the runtime) and REQ-04 (supported platforms).
+- **Impact of leaving it undecided.** Compilation errors that appear only under the aarch64 or musl headers cannot be found by any check today; continuous integration only checks the syntax of `runtime/hue_init.c` (with a stand-in header, `scripts/test_host.sh`) and does not compile it for aarch64. This item bears on product requirements only through the verification of REQ-21 (tests of the runtime) and REQ-04 (supported platforms).
 - **Corresponding sections.** Section 7.2 and section 6.2 of the test plan; D-2 of section 1.1 of the fix plan; no counterpart in the architecture or the release process.
 
 ## 9. What has not been verified
