@@ -21,8 +21,10 @@ extern char g_home_real[PATH_MAX];    /* 真实 HOME */
 extern char g_ov_upper[PATH_MAX];     /* overlay upper 路径：$HUE_JOB_HOME/.hue-upper */
 extern int  g_debug;                  /* 日志开关：HUE_TRACE_DEBUG 是否打开了日志 */
 
-/* 把上面几个环境变量的值读进全局变量 */
-void load_config(void);
+/* 把上面几个环境变量的值读进全局变量。全部放得下时返回 0。
+ * 有一个值放不下时返回 1，并已向标准错误打印一行写明是哪个变量，这时全局变量不能使用（PB-24）：
+ * 值连结尾的空字符超过 PATH_MAX 个字节；或者 HUE_JOB_HOME 加上 /.hue-upper 之后放不下，也就是它超过 4084 个字节 */
+int load_config(void);
 
 /* 正向翻译：容器视角的路径 orig 翻译成物理路径，写进 out。返回 1 表示有改写，0 表示不改写（out 里是 orig 原样）。
  * 匹配规则之前先去掉「.」这一段、合并连续的斜杠、去掉紧跟在根后面的「..」，其余的「..」保持原样（PB-07 第一步）。

@@ -49,7 +49,7 @@ PolarisTerm 把这两个文件放进它的应用安装包。PolarisTerm 的 `dep
 | [`runtime/hue_path.h`](runtime/hue_path.h) | 它的头文件 |
 | [`scripts/build.sh`](scripts/build.sh) | 构建、核对和签名 |
 | [`scripts/test_host.sh`](scripts/test_host.sh) | 宿主侧的单元测试和语法检查，只需要 gcc |
-| [`tests/`](tests/) | 宿主侧的单元测试（`tests/test_hue_path.c`）和检查 `hue-init` 语法用的桩头文件 |
+| [`tests/`](tests/) | 宿主侧的单元测试（`tests/test_hue_path.c`）、检查 `hue-init` 语法用的桩头文件，和 `tests/helper/hue-test-helper.c`：真机测试用的辅助程序源码，本机用 gcc 能编译；用 SDK 编译、签名和在真机上运行要等构建机和真机 |
 | [`docs/`](docs/) | 文档 |
 | [`VERSION`](VERSION) | 仓库的版本号 |
 

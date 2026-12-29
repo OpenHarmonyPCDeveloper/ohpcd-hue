@@ -44,3 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (PB-12).
 - `HUE_TRACE_DEBUG` set to an empty string or to `0` now turns logging off; only
   other values turn it on (PB-20).
+- `hue-init` no longer starts with a truncated value of `HUE_IMAGE_ROOT`, `HUE_JOB_HOME`,
+  `HUE_JOB_TMP` or `HUE_HOME_REAL`. When a value does not fit in `PATH_MAX` bytes together
+  with its terminating null, or when `HUE_JOB_HOME` followed by `/.hue-upper` does not
+  fit, `hue-init` prints one line on standard error that names the variable and exits
+  with code 1 before the program is started (PB-24).
