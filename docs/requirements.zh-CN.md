@@ -57,7 +57,7 @@ PolarisTerm 以外的应用（包括 ohpcd-runner）要不要在 HUE 环境里�
 
 ## 3. 现状能力清单
 
-「仓库」一栏写明依据所在的仓库：ohpcd-hue 是本仓库，polaristerm 是 PolarisTerm 的仓库，ohpcd-architecture 是公司总体架构仓库。
+每条依据都写明所在的仓库：ohpcd-hue 是本仓库，polaristerm 是 PolarisTerm 的仓库，ohpcd-architecture 是公司总体架构仓库。
 
 ### 3.1 本仓库里有的
 
@@ -353,7 +353,7 @@ Runner 的源码里没有 hue。架构仓库的图稿也记着：Runner 的强�
 
 ### 6.3 ohpcd 平台
 
-制品清单的类别里有一类是 `image`，说明文字是「HUE 镜像」（ohpcd-artifacts `internal/schemas/manifest.schema.json:58-65`）。制品的版本条目带有 `hue_meta` 字段（ohpcd-artifacts `internal/readers/portal.go:147-148`；ohpcd-platform `server/internal/routes/resources/runtimes.go:405-407`）。PolarisTerm 的引擎从通用制品仓拉取镜像时读取这两个字段里的 shell 和环境变量（polaristerm `src/main/hue.ts:382-445`）。除此之外，没有找到平台调用 HUE、或 HUE 调用平台的地方。
+制品清单的类别里有一类是 `image`，说明文字是「HUE 镜像」（ohpcd-artifacts `internal/schemas/manifest.schema.json:58-65`）。制品的版本条目带有 `hue_meta` 字段（ohpcd-artifacts `internal/readers/portal.go:147-148`；ohpcd-platform `server/internal/routes/resources/runtimes.go:405-407`）。PolarisTerm 的引擎从通用制品仓拉取镜像时读取这两个字段里的 shell 和环境变量（polaristerm `src/main/hue.ts:382-445`）。除此之外，关键字检索没有找到平台调用 HUE、或 HUE 调用平台的地方。
 
 ### 6.4 需要其他产品线配合的事项
 
@@ -374,13 +374,13 @@ Runner 的源码里没有 hue。架构仓库的图稿也记着：Runner 的强�
 
 ## 7. 路线建议
 
-按先后排列。「要先等老板决定」的步骤同时写出对应 8.3 节里的事项编号。
+按先后排列。「要先等老板决定」的步骤同时写出对应第 8 节里的小节编号。
 
 | 顺序 | 要做的事 | 对应需求 | 要不要先等老板决定 |
 |---|---|---|---|
 | 1 | 把镜像规范里与代码不一致的地方改正，或者标明是规划；先等架构师的评审结论 | REQ-07、REQ-19、REQ-24 | 不需要 |
 | 2 | 在 README 里写明支持范围和边界；把本文件加进 README 的文档表；补上 0.1.0 的变更记录 | REQ-04、REQ-13、REQ-24 | 不需要 |
-| 3 | 为路径转换规则和系统调用改写建立自动化测试，在有 DevEco Studio 的机器上运行 | REQ-02、REQ-03、REQ-21 | 不需要（在哪台电脑上运行见第 9 节） |
+| 3 | 为路径转换规则和系统调用改写建立自动化测试，在有 DevEco Studio 的机器上运行 | REQ-02、REQ-03、REQ-21 | 不需要（在哪台电脑上运行见本节末尾） |
 | 4 | 与 PolarisTerm 对齐：镜像的存放位置、构建支持的指令、一次性任务的去留（6.4 节 P-2 到 P-4） | REQ-06、REQ-07、REQ-16 | 不需要，由总调度转达 |
 | 5 | 写出 `hue-init` 接口的版本约定：哪些改动需要提前告知宿主应用 | REQ-16 | 不需要 |
 | 6 | 确定引擎逻辑的分层方案，然后迁入本仓库 | REQ-25 | 需要：8.1 节 |

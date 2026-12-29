@@ -354,7 +354,7 @@ hue does not occur in the source code of the Runner. The diagram drafts of the a
 
 ### 6.3 The ohpcd platform
 
-One of the categories in the artifact manifest is `image`, described as "HUE image" (ohpcd-artifacts `internal/schemas/manifest.schema.json:58-65`). The version entries of an artifact carry a `hue_meta` field (ohpcd-artifacts `internal/readers/portal.go:147-148`; ohpcd-platform `server/internal/routes/resources/runtimes.go:405-407`). When the engine of PolarisTerm pulls an image from the general artifact repository it reads the shell and the environment variables from these two fields (polaristerm `src/main/hue.ts:382-445`). Apart from this, no place was found where the platform calls HUE or HUE calls the platform.
+One of the categories in the artifact manifest is `image`, described as "HUE image" (ohpcd-artifacts `internal/schemas/manifest.schema.json:58-65`). The version entries of an artifact carry a `hue_meta` field (ohpcd-artifacts `internal/readers/portal.go:147-148`; ohpcd-platform `server/internal/routes/resources/runtimes.go:405-407`). When the engine of PolarisTerm pulls an image from the general artifact repository it reads the shell and the environment variables from these two fields (polaristerm `src/main/hue.ts:382-445`). Apart from this, the keyword search found no place where the platform calls HUE or HUE calls the platform.
 
 ### 6.4 Matters that need the cooperation of other product lines
 
@@ -381,7 +381,7 @@ In order. A step that "waits for the boss's decision" also names the correspondi
 |---|---|---|---|
 | 1 | Correct the places where the image specification disagrees with the code, or mark them as planned; wait for the architect's review conclusions first | REQ-07, REQ-19, REQ-24 | No |
 | 2 | State the supported range and the boundaries in the README; add this document to the README's table of documents; add the entry for 0.1.0 to the change log | REQ-04, REQ-13, REQ-24 | No |
-| 3 | Build automated tests for the path translation rules and the rewriting of system calls, and run them on a computer that has DevEco Studio | REQ-02, REQ-03, REQ-21 | No (which computer runs them is in section 9) |
+| 3 | Build automated tests for the path translation rules and the rewriting of system calls, and run them on a computer that has DevEco Studio | REQ-02, REQ-03, REQ-21 | No (which computer runs them is at the end of this section) |
 | 4 | Align with PolarisTerm: the storage location of images, the instructions supported by the build, and keeping or dropping the one-off job (P-2 to P-4 in section 6.4) | REQ-06, REQ-07, REQ-16 | No; passed on by the chief coordinator |
 | 5 | Write down a versioning convention for the interface of `hue-init`: which changes must be told to the host application in advance | REQ-16 | No |
 | 6 | Settle the layering plan for the engine logic, then move it into this repository | REQ-25 | Yes: section 8.1 |
