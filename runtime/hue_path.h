@@ -25,7 +25,7 @@ extern int  g_debug;                  /* HUE_TRACE_DEBUG 是否设置 */
 void load_config(void);
 
 /* 正向翻译：容器视角的路径 orig 翻译成物理路径，写进 out。返回 1 表示有改写，0 表示不改写（out 里是原路径）。
- * 规则见 runtime/hue_init.c 文件开头的说明。 */
+ * 规则的逐项说明见 docs/how-it-works.zh-CN.md。 */
 int translate_path(const char *orig, char *out, size_t outsz);
 
 /* 反向翻译（getcwd 返回时用）：物理路径 phys 翻译回容器视角的路径，写进 out。返回 1 表示有改写，0 表示不改写。 */

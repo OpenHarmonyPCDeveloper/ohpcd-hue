@@ -2,8 +2,9 @@
  *
  * 用例编号、输入和预期结果与 docs/testing.zh-CN.md 对应：第 3.3 节（T-xx）、第 3.4 节（E-xx）、第 3.5 节（N-xx）、
  * 第 3.6 节（G-xx）和第 3.11 节的 D-03，也就是文档里运行位置写「本机（夹具）」的全部用例。
- * 预期结果按 runtime/hue_path.c 的现行代码写成。文档第 9 节列出的现行行为里，涉及这三个函数的几条
- * （F-01、F-02、F-03、F-04、F-05、F-06、F-10）在对应用例旁有注释说明；这里只按现行行为核对，是否修改另行决定。
+ * 预期结果按 runtime/hue_path.c 的现行代码写成。docs/fix-plan.zh-CN.md 第 3 节的修复实施之后，受影响的用例按
+ * 修复后的行为写预期结果，并在编号旁边注明是哪一项修复（PB-xx）改了它；没有注明的用例还是现行的行为，文档第 9 节
+ * （F-01、F-02、F-03、F-04、F-05、F-06、F-10）对它们有说明，在对应用例旁也有注释，是否修改另行决定。
  *
  * 编译和运行见 scripts/test_host.sh。运行时唯一的参数是夹具目录：四个变量都设时，HUE_IMAGE_ROOT、HUE_JOB_HOME、
  * HUE_JOB_TMP、HUE_HOME_REAL 分别是它下面的 image、job-home、job-tmp、home-real；T-04 到 T-06 要用的几个文件
@@ -376,8 +377,8 @@ static void section_3_6(void) {
   rev("G-03", image_root, "/storage/Users/currentUser/proj", 1, "", "/proj");
   rev("G-03", image_root, "/storage/Users/currentUser", 1, "", "");
   rev("G-04", image_root, "/usr/bin", 1, "", "/usr/bin");
-  /* 现行行为（F-01）：$IMAGE 本身反向翻译成空字符串。是否修改另行决定 */
-  rev("G-05", image_root, "", 1, "", "");
+  /* G-05，按 PB-15：去掉 $IMAGE 之后什么也不剩时输出 /（原来的现行行为 F-01 是输出空串） */
+  rev("G-05", image_root, "", 1, "", "/");
   rev("G-06", job_home, "x/y", 0, NULL, NULL);
   rev("G-06", image_root, "x/y", 0, NULL, NULL);
   rev("G-07", "", "/other/path", 0, NULL, NULL);

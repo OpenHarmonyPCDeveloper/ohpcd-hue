@@ -1,10 +1,10 @@
 /* hue_path — hue-init 的路径转换部分：读配置、正向翻译（translate_path）和反向翻译（reverse_translate）。
  *
- * 这三段原来在 runtime/hue_init.c 里，现在原样移到这里，单独成为一个编译单元：它们不依赖 ptrace 和
- * 体系结构专有的头文件，可以在本机用 gcc 编译，由 tests/test_hue_path.c 做单元测试（scripts/test_host.sh）。
- * 运行时它们仍然和 runtime/hue_init.c 一起链接进 hue-init，行为没有变化。
+ * 这三段原来在 runtime/hue_init.c 里，拆出来单独成为一个编译单元：它们不依赖 ptrace 和体系结构专有的头文件，
+ * 可以在本机用 gcc 编译，由 tests/test_hue_path.c 做单元测试（scripts/test_host.sh）。运行时它们仍然和
+ * runtime/hue_init.c 一起链接进 hue-init。
  *
- * 翻译规则见 runtime/hue_init.c 文件开头的说明，逐项说明见 docs/how-it-works.zh-CN.md。
+ * 翻译规则的逐项说明见 docs/how-it-works.zh-CN.md。
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -145,7 +145,8 @@ int reverse_translate(const char *phys, char *out, size_t outsz) {
     snprintf(out, outsz, "%s", phys + ll); return 1;
   }
   if (il && strncmp(phys, g_image_root, il) == 0 && (phys[il] == 0 || phys[il] == '/')) {
-    snprintf(out, outsz, "%s", phys + il); return 1;
+    /* 去掉 $IMAGE 之后什么也不剩（cd / 之后 getcwd 的结果）时输出 /（PB-15） */
+    snprintf(out, outsz, "%s", phys[il] ? phys + il : "/"); return 1;
   }
   snprintf(out, outsz, "%s", phys); return 0;
 }
