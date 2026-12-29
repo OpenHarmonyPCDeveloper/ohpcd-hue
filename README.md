@@ -64,7 +64,7 @@ cache and from a download have to have the recorded SHA-256.
 | [`runtime/hue_pidtab.c`](runtime/hue_pidtab.c) | The table in which `hue-init` keeps, per traced thread, the state used to tell a syscall entry from its exit and the buffer of a pending `getcwd`; it has no fixed limit |
 | [`runtime/hue_pidtab.h`](runtime/hue_pidtab.h) | Its header file |
 | [`scripts/build.sh`](scripts/build.sh) | Build, check and sign |
-| [`scripts/test_host.sh`](scripts/test_host.sh) | Host-side unit tests and syntax checks; needs only gcc |
+| [`scripts/test_host.sh`](scripts/test_host.sh) | Host-side checks; needs only gcc: the unit tests of the path translation and of the pid table, a syntax check of `runtime/hue_init.c` and a check of `hue-init --version` |
 | [`scripts/test_trace_host.sh`](scripts/test_trace_host.sh) | Compiles `hue-init` for x86_64 (`-DHUE_HOST_TEST` selects the x86_64 register layout and system call numbers in `runtime/hue_init.c`) and runs its trace loop on the host with the cases H-01 to H-14 of the fix plan; needs gcc on an x86_64 host. It does not replace the compile with the target toolchain or the tests on a device |
 | [`tests/`](tests/) | The host-side unit tests (`tests/test_hue_path.c`, `tests/test_hue_pidtab.c`), the stub header used for the syntax check of `hue-init`, and `tests/helper/hue-test-helper.c`: the source of a helper program for tests on a device. It compiles with gcc on the host; compiling it with the SDK, signing it and running it on a device wait for the build machine and a device |
 | [`docs/`](docs/) | Documentation |
@@ -76,7 +76,7 @@ The host-side tests need only gcc, not the OpenHarmony SDK. Run them and the
 scan before you commit:
 
 ```bash
-bash scripts/test_host.sh             # unit tests of the path translation and of the pid table, syntax checks
+bash scripts/test_host.sh             # unit tests of the path translation and of the pid table, syntax check, --version check
 bash scripts/test_trace_host.sh       # x86_64 hue-init runs its trace loop on the host (x86_64 only)
 scripts/build.sh --check
 python scripts/scan_before_commit.py

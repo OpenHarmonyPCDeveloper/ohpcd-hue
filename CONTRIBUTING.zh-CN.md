@@ -23,7 +23,13 @@ python scripts/scan_before_commit_test.py
 python scripts/check_doc_pairs.py
 ```
 
-- `scripts/test_host.sh` 用 gcc 编译 `runtime/hue_path.c` 和 `tests/test_hue_path.c`，运行路径转换单元的单元测试；再用桩头文件 `tests/stub/asm/ptrace.h` 顶替 aarch64 的那个，检查 `runtime/hue_init.c` 的语法。它只需要 gcc，不需要 DevEco Studio；每次提交改动了 `runtime/` 之前都运行它。它不能代替构建。
+- `scripts/test_host.sh` 做四件事：
+  1. 用 gcc 编译 `runtime/hue_path.c` 和 `tests/test_hue_path.c`，运行路径转换单元的单元测试。
+  2. 用 gcc 编译 `runtime/hue_pidtab.c` 和 `tests/test_hue_pidtab.c`，运行进程号表的单元测试。
+  3. 用桩头文件 `tests/stub/asm/ptrace.h` 顶替 aarch64 的那个，检查 `runtime/hue_init.c` 的语法。
+  4. 把 `runtime/hue_init.c` 编译成宿主侧的 `hue-init`（`-DHUE_HOST_TEST`），运行 `hue-init --version`（用例 V-01）。
+
+  它只需要 gcc，不需要 DevEco Studio；每次提交改动了 `runtime/` 之前都运行它。它不能代替构建。
 - `scripts/build.sh` 编译 `runtime/` 下的三个源文件，核对结果并写出 `dist/SHA256SUMS`。`--check` 只核对 `dist/` 里已有的文件。`--sign` 另外给 `hue-init` 签名，它读取的证书变量列在[构建文档](docs/build.zh-CN.md)里。
 - 签名工具只接受命令行参数形式的密钥库口令和密钥口令。签名要在自己的开发机上做，不要在多人同时使用的机器上做。
 - `scripts/scan_before_commit.py` 扫描将要提交的文件，发现凭据、带具体取值的令牌或口令赋值、内部地址、个人路径或不该入库的文件名时，以退出码 1 结束。它只输出 `路径:行号 [类别]`，类别清单写在脚本开头。持续集成用 `--all` 扫描全部被跟踪的文件。
