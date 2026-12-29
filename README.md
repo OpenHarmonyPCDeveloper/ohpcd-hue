@@ -49,6 +49,8 @@ cache and from a download have to have the recorded SHA-256.
 | [docs/architecture.md](docs/architecture.md) | What the runtime consists of, how it runs, its agreements with PolarisTerm, and its known limits | English, [简体中文](docs/architecture.zh-CN.md) |
 | [docs/testing.md](docs/testing.md) | Test plan: the checks that exist, the test cases, suggestions for continuous integration | English, [简体中文](docs/testing.zh-CN.md) |
 | [docs/requirements.md](docs/requirements.md) | Product description and requirements of HUE | English, [简体中文](docs/requirements.zh-CN.md) |
+| [docs/ci-flow.md](docs/ci-flow.md) | The complete flow for using HUE in continuous integration: the target-state flow and the interface contract on the HUE side (a design draft, not implemented yet) | English, [简体中文](docs/ci-flow.zh-CN.md) |
+| [docs/ci-gap.md](docs/ci-gap.md) | Using HUE in continuous integration: current state, gap list and suggestions for the development plan | English, [简体中文](docs/ci-gap.zh-CN.md) |
 | [docs/release.md](docs/release.md) | Release process, artifacts, version numbers and changelog | English, [简体中文](docs/release.zh-CN.md) |
 | [docs/fix-plan.md](docs/fix-plan.md) | Fix plan for the defects and limits of the runtime | English, [简体中文](docs/fix-plan.zh-CN.md) |
 
